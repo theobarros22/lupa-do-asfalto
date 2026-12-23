@@ -30,12 +30,6 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
-      - name: TEMPORARIO
-        if: always()
-        run: |
-          git fetch -q --unshallow || true
-          go install github.com/zricethezav/gitleaks/v8@v8.30.1 2>/dev/null
-          cd .. && "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner -v . || true
       - run: ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug
       - name: Esquema do banco versionado e atual
         run: |
@@ -57,7 +51,8 @@ jobs:
       - *checkout
       - *wrapper
       - *java
-      - name: KVM
+      - &kvm
+        name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -76,4 +71,22 @@ jobs:
         if: always()
         run: |
           python3 ci/contagem.py build/outputs/androidTest-results
-          adb logcat -d -t 400 '*:W' || true
+  # Sob demanda: commit com [sabotagem] na mensagem.
+  sabotagem:
+    if: contains(github.event.head_commit.message, '[sabotagem]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *wrapper
+      - *java
+      - *kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disk-size: 6G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
+          working-directory: app
+          script: python3 ci/sabotagem.py

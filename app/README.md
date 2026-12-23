@@ -15,6 +15,8 @@ ci/emulador.sh                                        # emulador ligado: instrum
 
 As fixtures são lidas de `docs/protocols/fixtures/`, sem cópia. O esquema do banco fica em `schemas/`; mudança nas tabelas exige nova versão, migração e teste.
 
+`ci/sabotagem.py` estraga nove pontos, um por vez, e exige que o teste indicado falhe. No CI, roda em commit com `[sabotagem]` na mensagem.
+
 ## Prova do processo morto
 
 `ci/processo-morto.sh` desliga a rede do emulador, captura, mata o app com `am force-stop`, confere os arquivos com o app parado, reabre, religa o Wi-Fi e compara o que o servidor falso recebeu.
