@@ -9,7 +9,8 @@ APP = Path(__file__).parents[1]
 SRC = APP / "src/main/kotlin/br/lupa/asfalto"
 # nome, arquivo, trecho original, trecho estragado, teste (sem # = JVM)
 CASES = [
-    ("apagar antes da confirmação", "sync/Syncer.kt", "dao.startUpload(id)", "dao.startUpload(id); spool.file(id).delete()",
+    ("apagar antes da confirmação", "sync/Syncer.kt", "dao.startUpload(id)",
+     "dao.startUpload(id); spool.file(id).delete()",
      "SyncTest#lostReplyRepeatsTheSamePhotoAndOnlyDeletesAfterTheDuplicateAck"),
     ("photo_id novo a cada tentativa", "sync/Syncer.kt", "api.uploadPhoto(photo.metadataJson, jpeg)",
      "api.uploadPhoto(photo.metadataJson.replace(id, java.util.UUID.randomUUID().toString()), jpeg)",
