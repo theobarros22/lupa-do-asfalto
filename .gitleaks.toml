@@ -1,0 +1,9 @@
+# Regras padrão, com exceção só para os valores sintéticos dos testes do app.
+# Exceção nova: valor exato e óbvio de teste, nunca arquivo ou pasta inteira.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Chaves sintéticas dos testes"
+regexTarget = "secret"
+regexes = ['''^chave-(sintetica|que-nao-pode-vazar)(-\d+)?$''']
