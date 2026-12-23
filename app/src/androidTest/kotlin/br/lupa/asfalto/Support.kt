@@ -127,7 +127,7 @@ suspend fun capture(
     return checkNotNull(id) { "captura descartada: ${session.counts}" }
 }
 
-const val DEVICE_KEY = "chave-sintetica-0123456789"
+const val DEVICE_KEY = "chave-sintetica"
 
 /** App inteiro fora da tela, com banco em memória, pasta e preferências próprias. */
 class Rig(val server: FakeServer = FakeServer(), capBytes: Long = Long.MAX_VALUE / 2) : AutoCloseable {

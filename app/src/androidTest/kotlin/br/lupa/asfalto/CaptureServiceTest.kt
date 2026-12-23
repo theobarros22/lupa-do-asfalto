@@ -23,8 +23,8 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -129,7 +129,7 @@ class CaptureServiceTest {
             assertEquals(photo.sha256, sha256(file.readBytes()))
             val bitmap = BitmapFactory.decodeFile(file.path)
             assertEquals(metadata.image.width to metadata.image.height, bitmap.width to bitmap.height)
-            assertNull("EXIF sem localização", ExifInterface(file.path).latLong)
+            assertFalse("EXIF sem localização", ExifInterface(file.path).getLatLong(FloatArray(2)))
             assertNotNull(metadata.fixAgeMs)
             assertEquals("gnss", metadata.headingSource)
             assertEquals(0.0, metadata.headingDeg!!, 0.0)

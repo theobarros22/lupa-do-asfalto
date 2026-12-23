@@ -45,7 +45,7 @@ class PlatformTest {
     }
 
     @Test fun enrollmentKeepsTheKeyEncryptedAndOutOfTheLog() = runBlocking {
-        val key = "chave-que-nao-pode-vazar-91827364"
+        val key = "x".repeat(40)
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) =
