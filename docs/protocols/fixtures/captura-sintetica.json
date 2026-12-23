@@ -1,0 +1,60 @@
+{
+  "image_file": "captura-sintetica.jpg",
+  "image_bytes": 64946,
+  "shift": {
+    "shift_id": "e7ad652a-2197-48c3-ac65-7d91d5ce6911",
+    "started_at": "2026-12-07T14:20:00.000Z",
+    "camera_profile": "front-fixed-v1",
+    "app_version": "0.1.0"
+  },
+  "metadata": {
+    "photo_id": "ef57df70-5a2c-467f-a5a0-34aba0488e7a",
+    "shift_id": "e7ad652a-2197-48c3-ac65-7d91d5ce6911",
+    "seq": 0,
+    "captured_at": "2026-12-07T14:25:10.123Z",
+    "gps_at": "2026-12-07T14:25:10.000Z",
+    "position": {
+      "lat": -23.5505,
+      "lon": -46.6333,
+      "accuracy_m": 6.2
+    },
+    "speed_mps": 8.2,
+    "heading_deg": 125.0,
+    "camera_profile": "front-fixed-v1",
+    "image": {
+      "width": 1920,
+      "height": 1080,
+      "sha256": "bf1a8a4d128e69b275304f50dee431c16807ac3124ca4fc9ea1f7a024dc13e8e"
+    },
+    "fix_age_ms": 123,
+    "heading_source": "gnss",
+    "heading_accuracy_deg": 4.5
+  },
+  "close": {
+    "ended_at": "2026-12-07T14:40:00.000Z",
+    "discard_counts": {
+      "sem_fix": 1,
+      "fix_invalido": 0,
+      "fix_velho": 2,
+      "precisao_baixa": 3,
+      "velocidade_baixa": 4,
+      "qualidade_imagem": 0,
+      "sem_espaco": 0,
+      "camera_indisponivel": 0
+    }
+  },
+  "expected": {
+    "first_upload": {
+      "status": 202,
+      "body": {
+        "photo_id": "ef57df70-5a2c-467f-a5a0-34aba0488e7a",
+        "processing_state": "received",
+        "duplicate": false
+      }
+    },
+    "repeated_upload": {
+      "status": 200,
+      "duplicate": true
+    }
+  }
+}
