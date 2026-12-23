@@ -16,3 +16,10 @@ node_modules/
 *.key
 *.jks
 /data/
+# Android
+/app/.gradle/
+/app/.kotlin/
+/app/build/
+local.properties
+*.keystore
+*.apk

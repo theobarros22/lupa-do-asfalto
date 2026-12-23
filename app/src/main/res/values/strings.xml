@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lupa do Asfalto</string>
+
+    <string name="servidor">Endereço do servidor (https://…)</string>
+    <string name="codigo">Código de cadastro</string>
+    <string name="cadastrar">Cadastrar aparelho</string>
+    <string name="cadastro_ausente">Aparelho sem cadastro</string>
+    <string name="cadastro_ativo">Aparelho %1$s\nPerfil de câmera: %2$s</string>
+    <string name="cadastro_sem_perfil">Cadastro sem perfil de câmera. Peça um novo código com o perfil deste kit.</string>
+    <string name="cadastro_bloqueado">Aparelho bloqueado (%1$s). Captura e envio parados: peça um novo código de cadastro.</string>
+    <string name="cadastro_dados_invalidos">Confira o endereço, que começa com https://, e o código, com 8 caracteres ou mais.</string>
+    <string name="cadastro_feito">Aparelho cadastrado</string>
+    <string name="cadastro_recusado">Cadastro recusado (%1$s). Peça outro código.</string>
+    <string name="cadastro_falhou">Sem resposta do servidor (%1$s). Tente de novo; se o código não valer mais, peça outro.</string>
+
+    <string name="permitir">Conceder permissões</string>
+    <string name="permissoes">Câmera: %1$s · Localização precisa: %2$s</string>
+    <string name="concedida">concedida</string>
+    <string name="falta">falta</string>
+
+    <string name="iniciar_turno">Iniciar turno</string>
+    <string name="retomar_turno">Retomar turno</string>
+    <string name="encerrar_turno">Encerrar turno</string>
+    <string name="turno_ativo">Turno em captura</string>
+    <string name="turno_interrompido">Turno interrompido. Retome ou encerre com o veículo parado.</string>
+    <string name="turno_nenhum">Nenhum turno aberto</string>
+
+    <string name="gps_desligado">GPS desligado</string>
+    <string name="gps_sem_posicao">GPS ligado, sem posição neste turno</string>
+    <string name="gps_posicao">GPS: precisão de %1$.0f m, há %2$d s</string>
+
+    <plurals name="fila">
+        <item quantity="one">%1$d foto na fila (%2$s no aparelho)</item>
+        <item quantity="many">%1$d de fotos na fila (%2$s no aparelho)</item>
+        <item quantity="other">%1$d fotos na fila (%2$s no aparelho)</item>
+    </plurals>
+    <string name="espaco">Espaço livre: %1$s</string>
+    <string name="ultimo_envio">Último envio: %1$s</string>
+    <string name="nenhum_envio">Nenhum envio ainda</string>
+
+    <string name="sem_erros">Sem erros</string>
+    <string name="problema_envio">Envio: %1$s</string>
+    <string name="recusadas">%1$d item(ns) retido(s): %2$s</string>
+    <string name="alerta_sem_espaco">Captura pausada: sem espaço. Conecte ao Wi-Fi para enviar a fila.</string>
+    <string name="alerta_camera">Câmera indisponível. Feche outros apps que usem a câmera.</string>
+
+    <string name="canal_captura">Captura do turno</string>
+    <string name="captura_ativa">Captura de imagens da via em andamento</string>
+</resources>
