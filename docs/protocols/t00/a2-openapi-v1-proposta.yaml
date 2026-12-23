@@ -2,22 +2,25 @@
 #
 # Tarefa: T00 (preparação de T01/T03/T06). Agente: A2 — API/Dados.
 # Status: PROPOSTA. Gate 0 pendente. O congelamento do contrato só ocorre no T01, pelo integrador.
-# Data: 2026-12-22. Commit base: bad80f6.
-# Fonte normativa: docs/superpowers/plans/lupa-do-asfalto-r1.md §3 (tabela "Endpoints v1"), §2 e §5.
+# Data: 2026-12-22. Commit base: e9dce5d. Versão anterior: 1.0.0-proposta.1 (base bad80f6).
+# Fonte normativa: docs/adr/ADR-0002-decisoes-de-contrato-para-t01.md, que prevalece (§8 sobre
+# §7, e §7 sobre as demais), e
+# docs/superpowers/plans/lupa-do-asfalto-r1.md §2, §3 e §5 no que o ADR não altera.
 #
 # Convenções deste rascunho:
-# - Tudo que o R1 define está transcrito sem alteração de semântica.
-# - Tudo que o R1 NÃO define e foi preciso preencher para o documento ser válido está marcado
-#   com "[PROPOSTA A2]" na descrição. Esses pontos estão listados em
-#   a2-schema-e-migrations-proposta.md (§8 e §9) para decisão do integrador.
-# - O cliente nunca envia tenant_id: o município é derivado da identidade autenticada.
-#   Os corpos de requisição recusam campos desconhecidos, portanto tenant_id resulta em 422.
-# - Cobertura por segmento, lacunas e estado explícito de privacidade (R1.1 §2 e §6) NÃO estão
-#   neste arquivo: são proposta de alteração de contrato (PAC) descrita no documento de schema.
+# - "ADR D-xx", "E-xx" e "F-xx" citam o ADR-0002. "[PROPOSTA A2]" marca o que nem o R1 nem o ADR definem; todo limite
+#   numérico sem fonte citada é proposta. Os pontos abertos estão em
+#   a2-schema-e-migrations-proposta.md §9.
+# - O cliente nunca envia tenant_id: o município é derivado da identidade autenticada. No corpo ou
+#   na query, tenant_id resulta em 422. Em cabeçalho, nunca é lido.
+# - Vocabulário de domínio em português; estados e códigos de erro em inglês (ADR D-02).
+# - request_id é só correlação de log e erro. A idempotência humana usa client_request_id.
+# - x-papeis lista quem pode chamar a rota. O papel é verificado antes de procurar o objeto.
+# - Todos os exemplos são SINTÉTICOS.
 openapi: 3.1.0
 info:
   title: Lupa do Asfalto API
-  version: 1.0.0-proposta.1
+  version: 1.0.0-proposta.2
   summary: Rascunho do contrato v1 para revisão do integrador.
   description: >-
     Proposta não congelada do contrato HTTP v1. Não há implementação. Datas em UTC (RFC 3339),
@@ -27,6 +30,12 @@ x-status: proposta-nao-congelada
 tags:
   - name: dispositivo
     description: Cadastro, token, turnos e envio de fotos pelo aparelho.
+  - name: sessao
+    description: Contexto do usuário autenticado e secretarias.
+  - name: gestao-dispositivos
+    description: Códigos de cadastro, lista e revogação. Só municipal_admin.
+  - name: revisoes
+    description: Pendências de associação que exigem decisão humana.
   - name: ocorrencias
     description: Listagem, ficha, eventos humanos e evidência tratada.
   - name: relatorios
@@ -42,8 +51,9 @@ paths:
       summary: Troca um código de uso único por uma identidade de dispositivo revogável.
       description: >-
         Código de uso único, emitido por gestor, com validade curta (R1 §3). Sem autenticação
-        prévia: o próprio código é a prova. [PROPOSTA A2] código inválido, expirado ou já usado
-        responde 401 sem distinguir o motivo.
+        prévia: o próprio código é a prova. O consumo é uma única operação atômica (ADR D-16 e E-01).
+        Código inválido, expirado ou já usado responde 401 credential_invalid, sem distinguir.
+      x-papeis: [publico]
       security: []
       requestBody:
         required: true
@@ -70,7 +80,10 @@ paths:
       summary: Emite token curto restrito ao tenant e ao dispositivo.
       description: >-
         Recebe a credencial do dispositivo e devolve token de curta duração (R1 §3).
-        Dispositivo revogado responde 401.
+        Dispositivo revogado responde 401 device_revoked e credencial desconhecida responde 401
+        credential_invalid; os dois exigem novo cadastro. Token vencido em outra rota responde 401
+        token_expired e se resolve aqui (ADR D-13).
+      x-papeis: [publico]
       security: []
       requestBody:
         required: true
@@ -98,6 +111,7 @@ paths:
       description: >-
         201 na criação e 200 quando o mesmo ID já foi registrado (R1 §3).
         [PROPOSTA A2] mesmo ID com conteúdo divergente responde 409, por analogia com fotos.
+      x-papeis: [device]
       security:
         - dispositivoBearer: []
       requestBody:
@@ -133,8 +147,10 @@ paths:
       summary: Encerra o turno do dispositivo proprietário.
       description: >-
         Pode chegar antes das fotos que ainda estão na fila do aparelho; o turno encerrado
-        continua aceitando uploads daquele turno (R1 §3). [PROPOSTA A2] repetição é idempotente
-        e devolve 200 com o estado existente.
+        continua aceitando uploads daquele turno (R1 §3). Recebe os contadores de descarte
+        (ADR D-11). [PROPOSTA A2] repetição é idempotente: devolve 200 com o estado existente e
+        não altera os contadores já gravados.
+      x-papeis: [device]
       security:
         - dispositivoBearer: []
       parameters:
@@ -171,7 +187,12 @@ paths:
         202 para foto nova, 200 para duplicata (mesmo ID e mesmo digest, com o estado real) e 409
         para o mesmo ID com conteúdo divergente. Limites iniciais: 5 MiB comprimidos e 12 MP
         decodificados; tolerância de relógio e intervalo geográfico configuráveis (R1 §2 e §3).
-        O cliente não encerra o upload até receber a confirmação durável.
+        O cliente não encerra o upload até receber a confirmação durável. O original é apagado em
+        até 24 h mesmo que a anonimização falhe ou esteja parada (ADR E-04); nesse caso a foto termina em failed com
+        raw_expired (ADR §5). [PROPOSTA A2] 409, 413 e 422 são terminais para o item; 429, 503 e
+        tempo esgotado permitem repetir, respeitando Retry-After. O mesmo (shift_id, seq) com outro
+        photo_id responde 409.
+      x-papeis: [device]
       security:
         - dispositivoBearer: []
       requestBody:
@@ -225,7 +246,10 @@ paths:
       tags: [dispositivo]
       operationId: getPhotoStatus
       summary: Consulta ids e estado de uma foto, sem o original.
-      description: Dispositivo proprietário ou usuário autorizado (R1 §3).
+      description: >-
+        Dispositivo proprietário ou usuário autorizado (R1 §3). [PROPOSTA A2] field_operator não usa
+        esta rota.
+      x-papeis: [device, municipal_admin, reviewer, auditor]
       security:
         - dispositivoBearer: []
         - usuarioBearer: []
@@ -241,6 +265,7 @@ paths:
         '401': {$ref: '#/components/responses/NaoAutenticado'}
         '403': {$ref: '#/components/responses/Proibido'}
         '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '422': {$ref: '#/components/responses/Invalido'}
         '429': {$ref: '#/components/responses/LimiteDeTaxa'}
         '503': {$ref: '#/components/responses/Indisponivel'}
 
@@ -250,6 +275,7 @@ paths:
       operationId: listOccurrences
       summary: Lista ocorrências do tenant com filtros e cursor estável.
       description: Papel autorizado e tenant; limite máximo 200; cursor estável (R1 §3).
+      x-papeis: [municipal_admin, reviewer, field_operator, auditor]
       security:
         - usuarioBearer: []
       parameters:
@@ -269,6 +295,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OccurrencePage'
+              examples:
+                pagina:
+                  summary: SINTÉTICO. Um item de lista.
+                  value:
+                    items:
+                      - id: 3f1c0000-0000-4000-8000-000000000005
+                        type: buraco
+                        status: repair_reported
+                        department_id: d0000000-0000-4000-8000-0000000000a1
+                        estimate_point: {lat: -23.5505, lon: -46.6333}
+                        uncertainty_m: 5.2
+                        position_method: ground_plane_v0
+                        priority: 69
+                        priority_factors:
+                          gravidade: {value: 1, known: true}
+                          classe_via: {value: 0.5, known: false}
+                          proximidade_equipamento: {value: 0.5, known: false}
+                          idade: {value: 0.5, known: true}
+                          reincidencia: {value: 0.6666666666666666, known: true}
+                          reference_at: '2026-12-16T10:00:00Z'
+                        priority_version: v1
+                        version: 7
+                        first_seen_at: '2026-12-01T10:00:00Z'
+                        last_seen_at: '2026-12-08T10:00:00Z'
+                        assigned_to: 0a6d1c1e-2222-4a22-8a22-000000000002
+                    next_cursor: null
         '401': {$ref: '#/components/responses/NaoAutenticado'}
         '403': {$ref: '#/components/responses/Proibido'}
         '422': {$ref: '#/components/responses/Invalido'}
@@ -281,8 +333,11 @@ paths:
       operationId: getOccurrence
       summary: Ficha da ocorrência, observações e histórico paginado.
       description: >-
-        [PROPOSTA A2] o histórico é paginado pelos mesmos parâmetros limit e cursor; as
-        observações vêm inteiras nesta versão.
+        Formato {occurrence, observations, history} (ADR §1). [PROPOSTA A2] o histórico vai do mais
+        novo para o mais antigo, paginado por limit e cursor; as observações vêm inteiras. Foto
+        posterior sem detecção (occurrence_photo_links, ADR D-07) abre ou atualiza a pendência do tipo
+        verificacao; quando abre, aparece no histórico como passagem_sem_deteccao, com o id em after.evidence_photo_id.
+      x-papeis: [municipal_admin, reviewer, field_operator, auditor]
       security:
         - usuarioBearer: []
       parameters:
@@ -296,6 +351,132 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OccurrenceDetail'
+              examples:
+                reparoReportado:
+                  summary: SINTÉTICO. Reparo reportado e passagem posterior sem detecção.
+                  value:
+                    occurrence:
+                      id: 3f1c0000-0000-4000-8000-000000000005
+                      type: buraco
+                      status: repair_reported
+                      department_id: d0000000-0000-4000-8000-0000000000a1
+                      estimate_point: {lat: -23.5505, lon: -46.6333}
+                      uncertainty_m: 5.2
+                      position_method: ground_plane_v0
+                      priority: 69
+                      priority_factors:
+                        gravidade: {value: 1, known: true}
+                        classe_via: {value: 0.5, known: false}
+                        proximidade_equipamento: {value: 0.5, known: false}
+                        idade: {value: 0.5, known: true}
+                        reincidencia: {value: 0.6666666666666666, known: true}
+                        reference_at: '2026-12-16T10:00:00Z'
+                      priority_version: v1
+                      version: 7
+                      first_seen_at: '2026-12-01T10:00:00Z'
+                      last_seen_at: '2026-12-08T10:00:00Z'
+                      assigned_to: 0a6d1c1e-2222-4a22-8a22-000000000002
+                    observations:
+                      - detection_id: de7c0000-0000-4000-8000-000000000001
+                        photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7a
+                        captured_at: '2026-12-01T10:00:00Z'
+                        class_code: buraco
+                        confidence: 0.82
+                        bbox: {x_min: 0.41, y_min: 0.62, x_max: 0.58, y_max: 0.79}
+                        candidate_point: {lat: -23.5505, lon: -46.6333}
+                        uncertainty_m: 5.2
+                        position_method: ground_plane_v0
+                        quality_flags: []
+                        privacy_state: approved
+                        model_version_id: 30de0000-0000-4000-8000-000000000001
+                        link_type: observacao
+                        linked_at: '2026-12-01T10:00:30Z'
+                      - detection_id: de7c0000-0000-4000-8000-000000000002
+                        photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7b
+                        captured_at: '2026-12-08T10:00:00Z'
+                        class_code: buraco
+                        confidence: 0.77
+                        bbox: {x_min: 0.41, y_min: 0.62, x_max: 0.58, y_max: 0.79}
+                        candidate_point: {lat: -23.5505, lon: -46.6333}
+                        uncertainty_m: 5.2
+                        position_method: ground_plane_v0
+                        quality_flags: []
+                        privacy_state: approved
+                        model_version_id: 30de0000-0000-4000-8000-000000000001
+                        link_type: observacao
+                        linked_at: '2026-12-08T10:00:30Z'
+                    history:
+                      items:
+                        - id: e7e00000-0000-4000-8000-000000000007
+                          occurrence_id: 3f1c0000-0000-4000-8000-000000000005
+                          event_type: passagem_sem_deteccao
+                          actor_type: worker
+                          actor_id: detector
+                          reason: null
+                          client_request_id: null
+                          after: {evidence_photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7c}
+                          version: 7
+                          timestamp: '2026-12-18T10:05:00Z'
+                        - id: e7e00000-0000-4000-8000-000000000006
+                          occurrence_id: 3f1c0000-0000-4000-8000-000000000005
+                          event_type: reportar_reparo
+                          actor_type: user
+                          actor_id: 0a6d1c1e-2222-4a22-8a22-000000000002
+                          reason: Tapa-buraco executado.
+                          client_request_id: 4b0f6d5e-9c1a-4a57-8a44-0d3c1b2a7f06
+                          after: {status: repair_reported}
+                          version: 6
+                          timestamp: '2026-12-16T10:00:00Z'
+                        - id: e7e00000-0000-4000-8000-000000000005
+                          occurrence_id: 3f1c0000-0000-4000-8000-000000000005
+                          event_type: iniciar_atendimento
+                          actor_type: user
+                          actor_id: 0a6d1c1e-2222-4a22-8a22-000000000002
+                          reason: Equipe no local.
+                          client_request_id: 4b0f6d5e-9c1a-4a57-8a44-0d3c1b2a7f05
+                          after: {status: in_progress}
+                          version: 5
+                          timestamp: '2026-12-15T11:00:00Z'
+                        - id: e7e00000-0000-4000-8000-000000000004
+                          occurrence_id: 3f1c0000-0000-4000-8000-000000000005
+                          event_type: atribuir
+                          actor_type: user
+                          actor_id: 0a6d1c1e-1111-4a11-8a11-000000000001
+                          reason: Equipe da região.
+                          client_request_id: 4b0f6d5e-9c1a-4a57-8a44-0d3c1b2a7f04
+                          after: {status: assigned}
+                          version: 4
+                          timestamp: '2026-12-10T09:00:00Z'
+                        - id: e7e00000-0000-4000-8000-000000000003
+                          occurrence_id: 3f1c0000-0000-4000-8000-000000000005
+                          event_type: confirmar
+                          actor_type: user
+                          actor_id: 0a6d1c1e-1111-4a11-8a11-000000000001
+                          reason: Buraco visível na imagem tratada.
+                          client_request_id: 4b0f6d5e-9c1a-4a57-8a44-0d3c1b2a7f03
+                          after: {status: confirmed}
+                          version: 3
+                          timestamp: '2026-12-09T16:00:00Z'
+                        - id: e7e00000-0000-4000-8000-000000000002
+                          occurrence_id: 3f1c0000-0000-4000-8000-000000000005
+                          event_type: observacao_vinculada
+                          actor_type: worker
+                          actor_id: detector
+                          reason: null
+                          client_request_id: null
+                          version: 2
+                          timestamp: '2026-12-08T10:00:30Z'
+                        - id: e7e00000-0000-4000-8000-000000000001
+                          occurrence_id: 3f1c0000-0000-4000-8000-000000000005
+                          event_type: candidata_criada
+                          actor_type: worker
+                          actor_id: detector
+                          reason: null
+                          client_request_id: null
+                          after: {status: candidate}
+                          version: 1
+                          timestamp: '2026-12-01T10:00:30Z'
+                      next_cursor: null
         '401': {$ref: '#/components/responses/NaoAutenticado'}
         '403': {$ref: '#/components/responses/Proibido'}
         '404': {$ref: '#/components/responses/NaoEncontrado'}
@@ -309,12 +490,14 @@ paths:
       operationId: postOccurrenceEvent
       summary: Registra um evento humano sobre a ocorrência.
       description: >-
-        Ação autorizada com expected_version, request_id, reason e campos permitidos; 409 em
-        concorrência (R1 §3). Se o request_id já foi registrado com o mesmo corpo, devolve o
-        evento existente sem incrementar a versão. Não existe alteração direta de status por
-        PATCH genérico. [PROPOSTA A2] evento novo responde 201 e repetição responde 200;
-        request_id repetido com corpo diferente responde 409; transição não permitida pela
-        máquina de estados responde 422.
+        Ação autorizada com expected_version, client_request_id, reason e campos permitidos; 409
+        em concorrência (R1 §3). Se o client_request_id já foi registrado com o mesmo corpo,
+        devolve o evento existente sem incrementar a versão. São 11 ações (ADR D-06). Não existe
+        alteração direta de status por PATCH genérico. [PROPOSTA A2] evento novo responde 201 e
+        repetição responde 200; client_request_id repetido com corpo diferente responde 409;
+        transição não permitida pela máquina de estados responde 422. field_operator só executa
+        iniciar_atendimento e reportar_reparo; nas demais recebe 403 role_forbidden.
+      x-papeis: [municipal_admin, reviewer, field_operator]
       security:
         - usuarioBearer: []
       parameters:
@@ -325,12 +508,31 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/HumanEventRequest'
-            example:
-              request_id: 4b0f6d5e-9c1a-4a57-8a44-0d3c1b2a7f10
-              expected_version: 3
-              action: confirmar
-              reason: Buraco visível na imagem tratada.
-              payload: {}
+            examples:
+              confirmar:
+                summary: SINTÉTICO. Confirma e informa a gravidade.
+                value:
+                  client_request_id: 4b0f6d5e-9c1a-4a57-8a44-0d3c1b2a7f03
+                  expected_version: 2
+                  action: confirmar
+                  reason: Buraco visível na imagem tratada.
+                  payload: {severity: 1}
+              verificar:
+                summary: SINTÉTICO. Encerra com a passagem posterior sem detecção.
+                value:
+                  client_request_id: 4b0f6d5e-9c1a-4a57-8a44-0d3c1b2a7f08
+                  expected_version: 7
+                  action: verificar
+                  reason: Reparo conferido nas fotos de antes e depois.
+                  payload: {evidence_photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7c}
+              rejeitar:
+                summary: SINTÉTICO. Descarta uma candidata.
+                value:
+                  client_request_id: 4b0f6d5e-9c1a-4a57-8a44-0d3c1b2a7f11
+                  expected_version: 1
+                  action: rejeitar
+                  reason: Remendo já executado, não é buraco.
+                  payload: {}
       responses:
         '201':
           description: Evento registrado; a versão da ocorrência foi incrementada.
@@ -339,7 +541,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/OccurrenceEvent'
         '200':
-          description: request_id já registrado com o mesmo corpo; devolve o evento existente.
+          description: client_request_id já registrado com o mesmo corpo; devolve o evento existente.
           content:
             application/json:
               schema:
@@ -359,8 +561,12 @@ paths:
       summary: Devolve URL assinada da imagem tratada, com expiração de 60 s.
       description: >-
         Valida vínculo, tenant, papel e a aprovação explícita da anonimização registrada no
-        artefato tratado (R1 §3). Nunca devolve o original. Foto sem vínculo com a ocorrência,
-        de outro tenant ou sem anonimização aprovada responde 404.
+        artefato tratado (R1 §3). Nunca devolve o original. Foto inexistente, de outro município,
+        fora do escopo do papel ou sem vínculo com a ocorrência responde 404 (ADR E-08). Foto vinculada ainda
+        sem anonimização aprovada responde 409, com privacy_pending ou privacy_failed (ADR D-10).
+        [PROPOSTA A2] conta como vínculo: observação, occurrence_photo_links ou ser foto de
+        uma pendência em que a ocorrência é candidata. Cada URL emitida é auditada.
+      x-papeis: [municipal_admin, reviewer, field_operator, auditor]
       security:
         - usuarioBearer: []
       parameters:
@@ -378,9 +584,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EvidenceLink'
+              example:
+                photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7c
+                url: https://storage.invalid/tratado/objeto-aleatorio?assinatura=SINTETICA
+                expires_at: '2026-12-22T14:26:10Z'
         '401': {$ref: '#/components/responses/NaoAutenticado'}
         '403': {$ref: '#/components/responses/Proibido'}
         '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '409': {$ref: '#/components/responses/PrivacidadePendente'}
+        '422': {$ref: '#/components/responses/Invalido'}
         '429': {$ref: '#/components/responses/LimiteDeTaxa'}
         '503': {$ref: '#/components/responses/Indisponivel'}
 
@@ -390,9 +602,11 @@ paths:
       operationId: getCoverage
       summary: Turnos e trajetos com qualidade; métricas por período e rota.
       description: >-
-        O R1 §3 só define a semântica geral. [PROPOSTA A2] parâmetros e corpo abaixo são o mínimo
-        derivável das tabelas shifts e photos. Segmentos percorridos e lacunas (R1.1 §2) são
-        proposta de alteração de contrato e não estão neste schema.
+        Na v1 a cobertura deriva dos pontos das fotos e dos contadores de descarte; tabela de
+        segmentos fica fora (ADR D-11). Não expõe velocidade nem identificação de motorista
+        (ADR §4). [PROPOSTA A2] por isso os pontos vêm em ordem, sem horário individual, do qual a
+        velocidade seria calculável, e o device_id não é devolvido.
+      x-papeis: [municipal_admin, reviewer, auditor]
       security:
         - usuarioBearer: []
       parameters:
@@ -428,6 +642,7 @@ paths:
       description: >-
         Prioridade, departamento e ordenação por proximidade configurada (R1 §3). A origem da
         proximidade é configuração do município ou da secretaria, não parâmetro do cliente.
+      x-papeis: [municipal_admin, reviewer, field_operator, auditor]
       security:
         - usuarioBearer: []
       parameters:
@@ -453,9 +668,13 @@ paths:
       operationId: exportOccurrencesCsv
       summary: Exporta ocorrências em CSV, com auditoria e proteção contra fórmulas.
       description: >-
-        Papel gestor ou auditor, filtros e auditoria, proteção contra fórmulas (R1 §3). Células
-        iniciadas por =, +, - ou @ são neutralizadas. Nenhuma referência a original nem URL
-        assinada no arquivo. [PROPOSTA A2] "gestor" foi lido como municipal_admin (R1 §5).
+        municipal_admin ou auditor, com filtros e auditoria (R1 §3). Proteção contra fórmulas só em
+        coluna de texto: valor que comece com =, +, -, @, tabulação ou retorno de carro recebe
+        apóstrofo na frente. Coluna numérica é escrita como número finito, sem apóstrofo, para
+        preservar coordenadas negativas (ADR D-17). Nenhuma chave de objeto nem URL assinada.
+        [PROPOSTA A2] colunas: id, type, status, department_name (texto), lat, lon, uncertainty_m,
+        position_method, priority, version, first_seen_at, last_seen_at.
+      x-papeis: [municipal_admin, auditor]
       security:
         - usuarioBearer: []
       parameters:
@@ -474,8 +693,330 @@ paths:
             text/csv:
               schema:
                 type: string
+              example: |
+                id,type,status,department_name,lat,lon,uncertainty_m,position_method,priority,version,first_seen_at,last_seen_at
+                3f1c0000-0000-4000-8000-000000000005,buraco,repair_reported,'=Obras,-23.5505,-46.6333,5.2,ground_plane_v0,69,7,2026-12-01T10:00:00Z,2026-12-08T10:00:00Z
         '401': {$ref: '#/components/responses/NaoAutenticado'}
         '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/me:
+    get:
+      tags: [sessao]
+      operationId: getMe
+      summary: Município, papel e secretaria do usuário autenticado.
+      description: >-
+        ADR D-18. O vínculo ativo é único por usuário (ADR D-16, item 5). Sem vínculo ativo responde
+        403 no_membership. Nome e e-mail vêm do provedor de identidade, não desta API.
+      x-papeis: [municipal_admin, reviewer, field_operator, auditor]
+      security:
+        - usuarioBearer: []
+      responses:
+        '200':
+          description: Contexto do usuário.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              example:
+                user_id: 0a6d1c1e-1111-4a11-8a11-000000000001
+                role: reviewer
+                department_id: d0000000-0000-4000-8000-0000000000a1
+                municipality:
+                  id: aaaaaaaa-0000-4000-8000-00000000000a
+                  name: Município Sintético A
+                  timezone: America/Sao_Paulo
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/departments:
+    get:
+      tags: [sessao]
+      operationId: listDepartments
+      summary: Secretarias do município, para filtros e atribuição.
+      description: >-
+        ADR D-18. [PROPOSTA A2] lista inteira, sem paginação, com no máximo 200 itens.
+      x-papeis: [municipal_admin, reviewer, field_operator, auditor]
+      security:
+        - usuarioBearer: []
+      responses:
+        '200':
+          description: Secretarias do município.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DepartmentList'
+              example:
+                items:
+                  - {id: d0000000-0000-4000-8000-0000000000a1, name: Obras, type: obras}
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/devices:
+    get:
+      tags: [gestao-dispositivos]
+      operationId: listDevices
+      summary: Lista dispositivos do município.
+      description: >-
+        ADR D-18. Não devolve chave, hash nem dado de motorista.
+      x-papeis: [municipal_admin]
+      security:
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Página de dispositivos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePage'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/devices/enrollment-codes:
+    post:
+      tags: [gestao-dispositivos]
+      operationId: createEnrollmentCode
+      summary: Emite código de cadastro de uso único.
+      description: >-
+        ADR D-18. O código aparece só nesta resposta; o banco guarda o hash. [PROPOSTA A2] validade de
+        15 minutos. A emissão gera evento de auditoria.
+      x-papeis: [municipal_admin]
+      security:
+        - usuarioBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentCodeRequest'
+            example: {camera_profile: front-fixed-v1}
+      responses:
+        '201':
+          description: Código emitido.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentCode'
+              example:
+                enrollment_code_id: c0de0000-0000-4000-8000-000000000001
+                enrollment_code: SINTETICO-0000-0000
+                expires_at: '2026-12-22T14:40:00Z'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/devices/{id}/revoke:
+    post:
+      tags: [gestao-dispositivos]
+      operationId: revokeDevice
+      summary: Revoga o dispositivo.
+      description: >-
+        ADR D-18. Vale a partir da próxima requisição do aparelho, que recebe 401 device_revoked, mesmo
+        com token ainda no prazo (ADR E-05). [PROPOSTA A2] repetição responde 200 com o estado existente.
+      x-papeis: [municipal_admin]
+      security:
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRevokeRequest'
+            example: {reason: Aparelho extraviado.}
+      responses:
+        '200':
+          description: Dispositivo revogado (ou já revogado).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/reviews:
+    get:
+      tags: [revisoes]
+      operationId: listReviews
+      summary: Lista pendências de associação, reabertura e verificação de reparo.
+      description: >-
+        ADR D-08, D-18 e E-12. Há no máximo uma pendência aberta por ocorrência e tipo: passagens novas
+        atualizam last_seen_at e detection_count, e as detecções seguintes vêm em
+        additional_detections. Com várias candidatas, occurrence_id é null e não há unificação
+        (ADR F-05). Toda pendência tem ao menos uma candidata; sem candidata, a associação cria
+        ocorrência em candidate (ADR F-09). As fotos são vistas pela rota de evidência de qualquer
+        das candidatas.
+      x-papeis: [municipal_admin, reviewer, auditor]
+      security:
+        - usuarioBearer: []
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: '[PROPOSTA A2] padrão open.'
+          schema: {type: string, enum: [open, resolved], default: open}
+        - name: kind
+          in: query
+          required: false
+          description: '[PROPOSTA A2] filtra por tipo.'
+          schema: {$ref: '#/components/schemas/ReviewKind'}
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Página de pendências, da mais antiga para a mais nova.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewPage'
+              examples:
+                pendencias:
+                  summary: SINTÉTICO. Uma associação com duas candidatas e uma verificação de reparo.
+                  value:
+                    items:
+                      - id: 5e0c0000-0000-4000-8000-000000000001
+                        kind: associacao
+                        reason: candidatas_multiplas
+                        state: open
+                        created_at: '2026-12-17T14:03:00Z'
+                        last_seen_at: '2026-12-17T14:00:00Z'
+                        photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e90
+                        captured_at: '2026-12-17T14:00:00Z'
+                        privacy_state: approved
+                        occurrence_id: null
+                        detection_count: 1
+                        detection:
+                          detection_id: de7c0000-0000-4000-8000-000000000009
+                          photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e90
+                          captured_at: '2026-12-17T14:00:00Z'
+                          class_code: buraco
+                          confidence: 0.74
+                          bbox: {x_min: 0.40, y_min: 0.60, x_max: 0.55, y_max: 0.75}
+                          candidate_point: {lat: -23.5504865, lon: -46.6332951}
+                          uncertainty_m: 4.3
+                          position_method: ground_plane_v0
+                          quality_flags: []
+                          privacy_state: approved
+                          model_version_id: 30de0000-0000-4000-8000-000000000001
+                        additional_detections: []
+                        candidates:
+                          - {occurrence_id: 3f1c0000-0000-4000-8000-000000000002, status: confirmed, distance_m: 1.6}
+                          - {occurrence_id: 3f1c0000-0000-4000-8000-000000000008, status: reopened, distance_m: 1.6}
+                        resolution: null
+                        resolved_occurrence_id: null
+                        resolved_by: null
+                        resolved_at: null
+                      - id: 5e0c0000-0000-4000-8000-000000000002
+                        kind: verificacao
+                        reason: passagem_sem_deteccao
+                        state: open
+                        created_at: '2026-12-18T10:05:00Z'
+                        last_seen_at: '2026-12-19T10:00:00Z'
+                        photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7c
+                        captured_at: '2026-12-18T10:00:00Z'
+                        privacy_state: approved
+                        occurrence_id: 3f1c0000-0000-4000-8000-000000000005
+                        detection_count: 0
+                        detection: null
+                        additional_detections: []
+                        candidates:
+                          - {occurrence_id: 3f1c0000-0000-4000-8000-000000000005, status: repair_reported, distance_m: 0}
+                        resolution: null
+                        resolved_occurrence_id: null
+                        resolved_by: null
+                        resolved_at: null
+                    next_cursor: null
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/reviews/{id}/resolve:
+    post:
+      tags: [revisoes]
+      operationId: resolveReview
+      summary: Decide uma pendência.
+      description: >-
+        ADR D-08 e D-18. Repetição com o mesmo client_request_id e o mesmo corpo devolve o resultado
+        existente. Pendência já decidida por outra requisição responde 409 review_already_resolved.
+        A decisão vale para todas as detecções da pendência; se chegou outra depois da leitura,
+        expected_detection_count não confere e a resposta é 409 version_conflict [PROPOSTA A2].
+        [PROPOSTA A2] vincular exige uma das candidatas (senão 422) e grava o vínculo observacao, ou
+        historica quando a foto é anterior ao reparo; não muda o estado da ocorrência. Em ocorrência
+        verified_closed com foto posterior, vincular responde 422 invalid_transition: o caminho é a
+        ação reabrir, que também resolve a pendência. criar_ocorrencia cria em candidate.
+        Pendência do tipo verificacao só aceita descartar aqui (senão 422 invalid_transition);
+        verificar e pedir_retorno, na ocorrência, também a resolvem.
+      x-papeis: [municipal_admin, reviewer]
+      security:
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewResolveRequest'
+            examples:
+              vincular:
+                summary: SINTÉTICO. É o mesmo buraco da primeira candidata.
+                value:
+                  client_request_id: 77f3b0de-1d0a-4b7e-9d8c-2f0c6a1e5b01
+                  expected_detection_count: 1
+                  resolution: vincular
+                  reason: Mesmo buraco, visto na foto tratada.
+                  occurrence_id: 3f1c0000-0000-4000-8000-000000000002
+              criarOcorrencia:
+                summary: SINTÉTICO. É outro buraco.
+                value:
+                  client_request_id: 77f3b0de-1d0a-4b7e-9d8c-2f0c6a1e5b02
+                  expected_detection_count: 1
+                  resolution: criar_ocorrencia
+                  reason: Segundo buraco, ao lado do primeiro.
+              descartar:
+                summary: SINTÉTICO. Não é um defeito.
+                value:
+                  client_request_id: 77f3b0de-1d0a-4b7e-9d8c-2f0c6a1e5b03
+                  expected_detection_count: 1
+                  resolution: descartar
+                  reason: Sombra de árvore.
+      responses:
+        '200':
+          description: Pendência decidida.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewItem'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '409': {$ref: '#/components/responses/Conflito'}
         '422': {$ref: '#/components/responses/Invalido'}
         '429': {$ref: '#/components/responses/LimiteDeTaxa'}
         '503': {$ref: '#/components/responses/Indisponivel'}
@@ -485,6 +1026,7 @@ paths:
       tags: [saude]
       operationId: healthz
       summary: Processo vivo. Sem dados pessoais e sem segredos.
+      x-papeis: [publico]
       security: []
       responses:
         '200':
@@ -499,6 +1041,7 @@ paths:
       tags: [saude]
       operationId: readyz
       summary: Prontidão; testa banco e dependências essenciais.
+      x-papeis: [publico]
       security: []
       responses:
         '200':
@@ -524,7 +1067,8 @@ components:
       description: >-
         JWT de usuário humano (Supabase Auth, R1 §5). A API valida issuer, audience, exp,
         assinatura, MFA/AAL2 no piloto e membership ativa. Tenant e papel vêm da membership,
-        nunca de user_metadata nem de campo enviado pela interface.
+        nunca de user_metadata nem de campo enviado pela interface. Um vínculo ativo por usuário no
+        MVP (ADR D-16).
 
   parameters:
     IdPath:
@@ -590,45 +1134,75 @@ components:
 
   responses:
     NaoAutenticado:
-      description: 401 — credencial ausente, inválida, expirada ou revogada.
+      description: >-
+        401 — token_expired (dispositivo renova em /v1/device/token; usuário renova no provedor de
+        identidade), device_revoked ou credential_invalid (ADR D-13).
       content:
         application/json:
-          schema: {$ref: '#/components/schemas/Error'}
+          schema: {$ref: '#/components/schemas/Error401'}
+          example: {code: token_expired, message: Token expirado., request_id: req-sintetico-0001}
     Proibido:
-      description: 403 — autenticado, mas sem permissão para a ação.
+      description: >-
+        403 — role_forbidden (o papel nunca pode executar a ação), no_membership (usuário sem vínculo
+        ativo) ou wrong_principal (tipo errado de credencial) (ADR D-14).
       content:
         application/json:
-          schema: {$ref: '#/components/schemas/Error'}
+          schema: {$ref: '#/components/schemas/Error403'}
+          example: {code: role_forbidden, message: Seu papel não permite esta ação., request_id: req-sintetico-0002}
     NaoEncontrado:
-      description: 404 — objeto inexistente ou fora do escopo do tenant, dispositivo ou papel.
+      description: >-
+        404 — objeto inexistente, de outro município ou fora do escopo do usuário ou dispositivo. A
+        resposta é a mesma nos três casos (ADR D-14).
       content:
         application/json:
-          schema: {$ref: '#/components/schemas/Error'}
+          schema: {$ref: '#/components/schemas/Error404'}
+          example: {code: not_found, message: Não encontrado., request_id: req-sintetico-0003}
     Conflito:
-      description: 409 — mesmo ID com conteúdo divergente, ou expected_version desatualizada.
+      description: 409 — conteúdo divergente, versão desatualizada ou decisão já tomada.
       content:
         application/json:
-          schema: {$ref: '#/components/schemas/Error'}
+          schema: {$ref: '#/components/schemas/Error409'}
+          example: {code: version_conflict, message: A ocorrência foi alterada., request_id: req-sintetico-0004}
+    PrivacidadePendente:
+      description: 409 — foto do próprio município ainda sem anonimização aprovada (ADR D-10).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorPrivacidade'}
+          example: {code: privacy_pending, message: A imagem ainda está em tratamento., request_id: req-sintetico-0005}
     GrandeDemais:
       description: 413 — corpo acima do limite.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: payload_too_large, message: Arquivo acima do limite., request_id: req-sintetico-0006}
     Invalido:
-      description: 422 — schema ou conteúdo inválido.
+      description: >-
+        422 — schema ou conteúdo inválido, inclusive tenant_id no corpo ou na query (ADR D-14).
       content:
         application/json:
-          schema: {$ref: '#/components/schemas/Error'}
+          schema: {$ref: '#/components/schemas/Error422'}
+          example: {code: invalid_request, message: Campo não permitido., request_id: req-sintetico-0007}
     LimiteDeTaxa:
       description: 429 — limite de requisições excedido.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: rate_limited, message: Tente de novo em instantes., request_id: req-sintetico-0008}
     Indisponivel:
       description: 503 — indisponibilidade recuperável; o cliente pode tentar de novo.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          example: {code: unavailable, message: Serviço temporariamente indisponível., request_id: req-sintetico-0009}
+
+  headers:
+    RetryAfter:
+      description: '[PROPOSTA A2] segundos até a próxima tentativa.'
+      schema: {type: integer, minimum: 1}
 
   schemas:
     Error:
@@ -637,17 +1211,82 @@ components:
       required: [code, message, request_id]
       additionalProperties: false
       properties:
-        code:
-          type: string
-          description: Código estável, legível por máquina.
+        code: {$ref: '#/components/schemas/ErrorCode'}
         message:
           type: string
         request_id:
           type: string
+          description: Correlação de log, gerada pela API. Não é chave de idempotência.
       example:
         code: photo_digest_conflict
         message: O identificador já existe com conteúdo diferente.
         request_id: 7d1c2c0a-5b0e-4d0e-9d55-0a4c1f2e3b6a
+
+    ErrorCode:
+      type: string
+      description: >-
+        Lista fechada, em inglês (ADR D-02). Os códigos de 401, 403 e os de privacidade vêm do ADR;
+        os demais são [PROPOSTA A2].
+      enum:
+        - token_expired
+        - device_revoked
+        - credential_invalid
+        - role_forbidden
+        - no_membership
+        - wrong_principal
+        - not_found
+        - photo_digest_conflict
+        - photo_seq_conflict
+        - shift_conflict
+        - version_conflict
+        - idempotency_conflict
+        - review_already_resolved
+        - privacy_pending
+        - privacy_failed
+        - payload_too_large
+        - invalid_request
+        - invalid_image
+        - capture_out_of_range
+        - invalid_transition
+        - evidence_not_eligible
+        - rate_limited
+        - unavailable
+
+    Error401:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - properties:
+            code: {enum: [token_expired, device_revoked, credential_invalid]}
+
+    Error403:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - properties:
+            code: {enum: [role_forbidden, no_membership, wrong_principal]}
+
+    Error404:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - properties:
+            code: {enum: [not_found]}
+
+    Error409:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - properties:
+            code: {enum: [photo_digest_conflict, photo_seq_conflict, shift_conflict, version_conflict, idempotency_conflict, review_already_resolved]}
+
+    ErrorPrivacidade:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - properties:
+            code: {enum: [privacy_pending, privacy_failed]}
+
+    Error422:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - properties:
+            code: {enum: [invalid_request, invalid_image, capture_out_of_range, invalid_transition, evidence_not_eligible]}
 
     Point:
       type: object
@@ -686,12 +1325,130 @@ components:
         - rejected
         - reopened
 
-    OccurrenceType:
+    ClassCode:
       type: string
       description: >-
-        Classes do MVP: buraco e entulho (R1 R4). [PROPOSTA A2] códigos em inglês; a taxonomia
-        final é do A3 e do integrador.
-      enum: [pothole, debris]
+        Lista única para class_code da detecção e type da ocorrência (ADR D-01). Classes de modelos
+        externos são mapeadas no adaptador do detector.
+      enum: [buraco, descarte_irregular]
+
+    PositionMethod:
+      type: string
+      description: >-
+        Origem do ponto (ADR D-03). ground_plane_v0 é projeção calibrada; capture_point é a posição
+        do veículo, não do problema; manual é correção humana.
+      enum: [ground_plane_v0, capture_point, manual]
+
+    PrivacyState:
+      type: string
+      description: Estado da anonimização (ADR §4). A imagem tratada só existe com approved.
+      enum: [pending, approved, failed]
+
+    PhotoErrorCode:
+      type: string
+      description: >-
+        Lista fechada na v1 (ADR F-07). failed é terminal e sempre traz código. [PROPOSTA A2]
+        privacy_failed usa sanitize_error.
+      enum: [raw_expired, sanitize_error, detect_error]
+
+    QualityFlag:
+      type: string
+      description: '[PROPOSTA A2] vocabulário levantado nos casos do A4; fecha no T05.'
+      enum:
+        - heading_invalido
+        - sem_intersecao_piso
+        - fora_alcance_calibrado
+        - projecao_lateral_aproximada
+        - calibracao_ausente
+        - bbox_cortada_embaixo
+        - gps_baixa_qualidade
+        - fix_defasado
+
+    UserRole:
+      type: string
+      enum: [municipal_admin, reviewer, field_operator, auditor]
+
+    Me:
+      type: object
+      required: [user_id, role, department_id, municipality]
+      additionalProperties: false
+      properties:
+        user_id: {type: string, format: uuid}
+        role: {$ref: '#/components/schemas/UserRole'}
+        department_id: {type: [string, 'null'], format: uuid}
+        municipality:
+          type: object
+          required: [id, name, timezone]
+          additionalProperties: false
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            timezone: {type: string}
+
+    DepartmentList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            required: [id, name, type]
+            additionalProperties: false
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              type: {type: string}
+
+    Device:
+      type: object
+      required: [id, device_public_id, camera_profile, created_at, last_seen_at, revoked_at]
+      additionalProperties: false
+      properties:
+        id: {type: string, format: uuid}
+        device_public_id: {type: string}
+        camera_profile: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        last_seen_at: {type: [string, 'null'], format: date-time}
+        revoked_at: {type: [string, 'null'], format: date-time}
+
+    DevicePage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items: {$ref: '#/components/schemas/Device'}
+        next_cursor: {type: [string, 'null']}
+
+    DeviceRevokeRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+
+    EnrollmentCodeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        camera_profile:
+          type: string
+          maxLength: 64
+          description: '[PROPOSTA A2] perfil que o aparelho recebe no cadastro.'
+
+    EnrollmentCode:
+      type: object
+      required: [enrollment_code_id, enrollment_code, expires_at]
+      additionalProperties: false
+      properties:
+        enrollment_code_id: {type: string, format: uuid}
+        enrollment_code: {type: string, description: Exibido uma única vez.}
+        expires_at: {type: string, format: date-time}
 
     DeviceEnrollRequest:
       type: object
@@ -707,11 +1464,14 @@ components:
     DeviceEnrollResponse:
       type: object
       description: '[PROPOSTA A2] formato da identidade revogável; o R1 não define os campos.'
-      required: [device_public_id, device_key]
+      required: [device_public_id, device_key, camera_profile]
       additionalProperties: false
       properties:
         device_public_id:
           type: string
+        camera_profile:
+          type: [string, 'null']
+          description: Perfil atribuído na emissão do código, se houver.
         device_key:
           type: string
           description: Segredo do dispositivo, exibido uma única vez; o servidor guarda só key_hash.
@@ -741,8 +1501,8 @@ components:
       type: object
       description: >-
         Turno com UUID local, identidade do dispositivo (vem do token) e versão do perfil de
-        câmera (R1 §2, passo 1).
-      required: [shift_id, started_at, camera_profile]
+        câmera (R1 §2, passo 1), mais a versão do app (ADR D-12).
+      required: [shift_id, started_at, camera_profile, app_version]
       additionalProperties: false
       properties:
         shift_id: {type: string, format: uuid}
@@ -751,13 +1511,59 @@ components:
           type: string
           maxLength: 64
           description: Mesmo identificador usado na metadata de captura.
+        app_version: {type: string, minLength: 1, maxLength: 64}
+
+    DiscardCounts:
+      type: object
+      description: >-
+        Avaliações do gate recusadas, por motivo, no máximo uma por segundo; não são eventos de GPS
+        (ADR E-09). Lista fechada (ADR D-11 e E-09). Distância ainda não percorrida não é descarte e
+        não é contada. [PROPOSTA A2] as oito chaves são obrigatórias, para que zero seja uma
+        afirmação do aparelho e não uma ausência.
+      required:
+        - sem_fix
+        - fix_invalido
+        - fix_velho
+        - precisao_baixa
+        - velocidade_baixa
+        - qualidade_imagem
+        - sem_espaco
+        - camera_indisponivel
+      additionalProperties: false
+      properties:
+        sem_fix:
+          type: integer
+          minimum: 0
+          description: Nenhum fix válido desde o início do turno (ADR F-12).
+        fix_invalido: {type: integer, minimum: 0}
+        fix_velho:
+          type: integer
+          minimum: 0
+          description: Há fix, com mais de 2 s (ADR F-12).
+        precisao_baixa: {type: integer, minimum: 0}
+        velocidade_baixa: {type: integer, minimum: 0}
+        qualidade_imagem: {type: integer, minimum: 0}
+        sem_espaco: {type: integer, minimum: 0}
+        camera_indisponivel: {type: integer, minimum: 0}
 
     ShiftCloseRequest:
       type: object
-      required: [ended_at]
+      required: [ended_at, discard_counts]
       additionalProperties: false
       properties:
         ended_at: {type: string, format: date-time}
+        discard_counts: {$ref: '#/components/schemas/DiscardCounts'}
+      example:
+        ended_at: '2026-12-07T17:30:00Z'
+        discard_counts:
+          sem_fix: 12
+          fix_invalido: 0
+          fix_velho: 2
+          precisao_baixa: 6
+          velocidade_baixa: 4
+          qualidade_imagem: 0
+          sem_espaco: 0
+          camera_indisponivel: 0
 
     Shift:
       type: object
@@ -776,7 +1582,9 @@ components:
 
     CaptureMetadata:
       type: object
-      description: Metadata de captura conforme o exemplo sintético do R1 §3.
+      description: >-
+        Metadata de captura conforme o exemplo sintético do R1 §3, com três campos opcionais do
+        ADR D-12. Heading ausente é null, nunca 0.
       required:
         - photo_id
         - shift_id
@@ -809,12 +1617,29 @@ components:
         speed_mps:
           type: [number, 'null']
           minimum: 0
-          description: '[PROPOSTA A2] aceita null quando o aparelho não informa.'
+          description: null quando o aparelho não informa. O gate do app já recusa fix sem velocidade.
         heading_deg:
           type: [number, 'null']
           minimum: 0
           exclusiveMaximum: 360
-          description: '[PROPOSTA A2] aceita null quando o heading é inválido (R1 §4).'
+          description: null quando o heading é inválido ou ausente (ADR D-12). Zero significa norte.
+        heading_accuracy_deg:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 180
+          description: Opcional (ADR D-12).
+        heading_source:
+          type: [string, 'null']
+          enum: [gnss, bussola, null]
+          description: Opcional (ADR D-12).
+        fix_age_ms:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 2000
+          description: >-
+            Opcional (ADR D-12). Idade do fix na exposição da imagem, com relógio monotônico. Acima de
+            2 s o app descarta a foto como fix_velho (ADR E-10). Usada para avançar a posição da
+            câmera (ADR D-20); sem ela não há associação automática (ADR E-16).
         camera_profile: {type: string, maxLength: 64}
         image:
           type: object
@@ -853,15 +1678,66 @@ components:
     PhotoStatus:
       type: object
       description: Ids e estado, sem original, sem chave de objeto e sem URL.
-      required: [photo_id, shift_id, processing_state, error_code]
+      required: [photo_id, shift_id, processing_state, privacy_state, privacy_policy_version, error_code]
       additionalProperties: false
       properties:
         photo_id: {type: string, format: uuid}
         shift_id: {type: string, format: uuid}
         processing_state: {$ref: '#/components/schemas/PhotoProcessingState'}
-        error_code:
+        privacy_state: {$ref: '#/components/schemas/PrivacyState'}
+        privacy_policy_version:
           type: [string, 'null']
+          description: Versão da política de anonimização aplicada; null enquanto pending.
+        error_code:
           description: Preenchido em privacy_failed e failed.
+          oneOf:
+            - $ref: '#/components/schemas/PhotoErrorCode'
+            - type: 'null'
+      example:
+        photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7a
+        shift_id: e7ad652a-2197-48c3-ac65-7d91d5ce6911
+        processing_state: failed
+        privacy_state: failed
+        privacy_policy_version: null
+        error_code: raw_expired
+
+    PriorityFactor:
+      description: >-
+        Fator em [0,1]. Desconhecido vale 0,5 e é sinalizado com known=false (ADR D-04).
+      type: object
+      required: [value, known]
+      additionalProperties: false
+      properties:
+        value: {type: number, minimum: 0, maximum: 1}
+        known: {type: boolean}
+      if:
+        properties: {known: {const: false}}
+      then:
+        properties: {value: {const: 0.5}}
+
+    PriorityFactors:
+      type: object
+      description: >-
+        Pesos do R1 §4: 35 gravidade, 20 classe/via, 15 proximidade, 20 idade, 10 reincidência. Soma
+        arredondada de meio para cima, em decimal (ADR D-04). Gravidade é 0, 0,5 ou 1, informada em
+        confirmar. Reincidência é min(n,3)/3, com n turnos distintos. Idade desde first_seen_at ou da
+        última reabertura, congelada no reporte de reparo (ADR D-05);
+        pedir_retorno volta a contá-la da mesma origem (ADR F-10).
+      required: [gravidade, classe_via, proximidade_equipamento, idade, reincidencia, reference_at]
+      additionalProperties: false
+      properties:
+        gravidade:
+          allOf:
+            - $ref: '#/components/schemas/PriorityFactor'
+            - properties: {value: {enum: [0, 0.5, 1]}}
+        classe_via: {$ref: '#/components/schemas/PriorityFactor'}
+        proximidade_equipamento: {$ref: '#/components/schemas/PriorityFactor'}
+        idade: {$ref: '#/components/schemas/PriorityFactor'}
+        reincidencia: {$ref: '#/components/schemas/PriorityFactor'}
+        reference_at:
+          type: string
+          format: date-time
+          description: Instante usado no cálculo da idade.
 
     Occurrence:
       type: object
@@ -872,6 +1748,7 @@ components:
         - department_id
         - estimate_point
         - uncertainty_m
+        - position_method
         - priority
         - priority_factors
         - priority_version
@@ -882,7 +1759,7 @@ components:
       additionalProperties: false
       properties:
         id: {type: string, format: uuid}
-        type: {$ref: '#/components/schemas/OccurrenceType'}
+        type: {$ref: '#/components/schemas/ClassCode'}
         status: {$ref: '#/components/schemas/OccurrenceStatus'}
         department_id:
           type: [string, 'null']
@@ -893,10 +1770,9 @@ components:
           type: [number, 'null']
           minimum: 0
           description: Incerteza do ponto estimado, em metros; null significa desconhecida.
+        position_method: {$ref: '#/components/schemas/PositionMethod'}
         priority: {type: integer, minimum: 0, maximum: 100}
-        priority_factors:
-          type: object
-          description: Fatores e justificativa da prioridade; fator ausente aparece como desconhecido.
+        priority_factors: {$ref: '#/components/schemas/PriorityFactors'}
         priority_version: {type: string}
         version: {type: integer, minimum: 1}
         first_seen_at: {type: string, format: date-time}
@@ -918,55 +1794,84 @@ components:
           type: [string, 'null']
           description: null quando não há próxima página.
 
-    Observation:
+    DetectionSummary:
       type: object
-      description: Vínculo entre ocorrência e detecção, com os dados imutáveis da detecção.
+      description: Dados imutáveis da detecção, com o estado de privacidade da foto.
       required:
         - detection_id
         - photo_id
-        - link_type
-        - linked_at
+        - captured_at
         - class_code
         - confidence
         - bbox
         - candidate_point
         - uncertainty_m
+        - position_method
         - quality_flags
+        - privacy_state
         - model_version_id
-      additionalProperties: false
       properties:
         detection_id: {type: string, format: uuid}
         photo_id: {type: string, format: uuid}
-        link_type:
-          type: string
-          description: O R1 não enumera os valores; decisão em aberto.
-        linked_at: {type: string, format: date-time}
-        class_code: {$ref: '#/components/schemas/OccurrenceType'}
+        captured_at: {type: string, format: date-time}
+        class_code: {$ref: '#/components/schemas/ClassCode'}
         confidence: {type: number, minimum: 0, maximum: 1}
         bbox: {$ref: '#/components/schemas/BoundingBox'}
-        candidate_point:
-          oneOf:
-            - $ref: '#/components/schemas/Point'
-            - type: 'null'
+        candidate_point: {$ref: '#/components/schemas/Point'}
         uncertainty_m:
           type: [number, 'null']
           minimum: 0
+        position_method: {$ref: '#/components/schemas/PositionMethod'}
         quality_flags:
           type: array
-          items: {type: string}
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/QualityFlag'}
+        privacy_state: {$ref: '#/components/schemas/PrivacyState'}
         model_version_id: {type: string, format: uuid}
+
+    Observation:
+      description: >-
+        Vínculo entre ocorrência e detecção. Uma detecção tem no máximo um vínculo (ADR §2). Foto
+        sem detecção não é observação.
+      allOf:
+        - $ref: '#/components/schemas/DetectionSummary'
+        - type: object
+          required: [link_type, linked_at]
+          properties:
+            link_type: {type: string, enum: [observacao, historica, reabertura]}
+            linked_at: {type: string, format: date-time}
+      unevaluatedProperties: false
+
+    HumanAction:
+      type: string
+      description: As 11 ações humanas (R1 §3 e ADR D-06).
+      enum:
+        - confirmar
+        - rejeitar
+        - corrigir
+        - atribuir
+        - iniciar_atendimento
+        - reportar_reparo
+        - pedir_retorno
+        - verificar
+        - reabrir
+        - unir
+        - separar
 
     OccurrenceEvent:
       type: object
       description: Evento append-only com versão e ator (R1 §2 e tabela occurrence_events).
-      required: [id, occurrence_id, event_type, actor_type, actor_id, reason, request_id, version, timestamp]
+      required: [id, occurrence_id, event_type, actor_type, actor_id, reason, client_request_id, version, timestamp]
       additionalProperties: false
       properties:
         id: {type: string, format: uuid}
         occurrence_id: {type: string, format: uuid}
         event_type:
-          type: string
-          description: Ações humanas do R1 e eventos de sistema; lista final em aberto.
+          description: Ação humana ou evento de sistema. Os de sistema são [PROPOSTA A2].
+          anyOf:
+            - $ref: '#/components/schemas/HumanAction'
+            - type: string
+              enum: [candidata_criada, observacao_vinculada, passagem_sem_deteccao, revisao_resolvida]
         actor_type:
           type: string
           enum: [user, device, worker]
@@ -978,8 +1883,10 @@ components:
           type: [object, 'null']
         reason:
           type: [string, 'null']
-        request_id:
+        client_request_id:
           type: [string, 'null']
+          format: uuid
+          description: Chave de idempotência do evento humano; null em evento de sistema.
         version: {type: integer, minimum: 1}
         timestamp: {type: string, format: date-time}
 
@@ -1007,20 +1914,19 @@ components:
     HumanEventBase:
       type: object
       description: >-
-        Evento humano do R1 §3: {request_id, expected_version, action, reason, payload}.
-        O payload depende da ação e é validado por ação.
-      required: [request_id, expected_version, action, reason, payload]
+        Evento humano: {client_request_id, expected_version, action, reason, payload} (R1 §3, com
+        o nome da chave alterado pelo ADR §1). O payload é validado por ação; reason é obrigatório
+        em todas.
+      required: [client_request_id, expected_version, action, reason, payload]
       properties:
-        request_id:
+        client_request_id:
           type: string
           format: uuid
-          description: '[PROPOSTA A2] UUID gerado pelo cliente; chave de idempotência.'
+          description: UUID gerado pelo cliente; chave de idempotência.
         expected_version:
           type: integer
           minimum: 1
-        action:
-          type: string
-          enum: [confirmar, corrigir, atribuir, reportar_reparo, verificar, reabrir, unir, separar]
+        action: {$ref: '#/components/schemas/HumanAction'}
         reason:
           type: string
           minLength: 1
@@ -1030,13 +1936,16 @@ components:
 
     HumanEventRequest:
       description: >-
-        Uma variante por ação do R1. Os campos de cada payload são [PROPOSTA A2]: o R1 exige
+        Uma variante por ação, 11 no total. Os campos de cada payload são [PROPOSTA A2]: o R1 exige
         payload validado e campos autorizados, mas não os lista.
       oneOf:
         - $ref: '#/components/schemas/EventoConfirmar'
+        - $ref: '#/components/schemas/EventoRejeitar'
         - $ref: '#/components/schemas/EventoCorrigir'
         - $ref: '#/components/schemas/EventoAtribuir'
+        - $ref: '#/components/schemas/EventoIniciarAtendimento'
         - $ref: '#/components/schemas/EventoReportarReparo'
+        - $ref: '#/components/schemas/EventoPedirRetorno'
         - $ref: '#/components/schemas/EventoVerificar'
         - $ref: '#/components/schemas/EventoReabrir'
         - $ref: '#/components/schemas/EventoUnir'
@@ -1045,9 +1954,12 @@ components:
         propertyName: action
         mapping:
           confirmar: '#/components/schemas/EventoConfirmar'
+          rejeitar: '#/components/schemas/EventoRejeitar'
           corrigir: '#/components/schemas/EventoCorrigir'
           atribuir: '#/components/schemas/EventoAtribuir'
+          iniciar_atendimento: '#/components/schemas/EventoIniciarAtendimento'
           reportar_reparo: '#/components/schemas/EventoReportarReparo'
+          pedir_retorno: '#/components/schemas/EventoPedirRetorno'
           verificar: '#/components/schemas/EventoVerificar'
           reabrir: '#/components/schemas/EventoReabrir'
           unir: '#/components/schemas/EventoUnir'
@@ -1062,8 +1974,25 @@ components:
             payload:
               type: object
               additionalProperties: false
+              required: [severity]
               properties:
+                severity:
+                  type: number
+                  enum: [0, 0.5, 1]
+                  description: Gravidade visual em três níveis (ADR D-05).
                 department_id: {type: string, format: uuid}
+      unevaluatedProperties: false
+
+    EventoRejeitar:
+      description: De candidate, confirmed ou reopened para rejected (ADR D-06 e E-17).
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: rejeitar}
+            payload:
+              type: object
+              additionalProperties: false
       unevaluatedProperties: false
 
     EventoCorrigir:
@@ -1074,12 +2003,14 @@ components:
             action: {const: corrigir}
             payload:
               type: object
-              description: Corrige ponto no mapa (R1 R5), tipo ou secretaria. Ao menos um campo.
+              description: >-
+                Corrige ponto no mapa (R1 R5), tipo ou secretaria. Ao menos um campo. Corrigir o
+                ponto muda position_method para manual.
               additionalProperties: false
               minProperties: 1
               properties:
                 estimate_point: {$ref: '#/components/schemas/Point'}
-                type: {$ref: '#/components/schemas/OccurrenceType'}
+                type: {$ref: '#/components/schemas/ClassCode'}
                 department_id: {type: string, format: uuid}
       unevaluatedProperties: false
 
@@ -1101,7 +2032,20 @@ components:
                 department_id: {type: string, format: uuid}
       unevaluatedProperties: false
 
+    EventoIniciarAtendimento:
+      description: De assigned para in_progress (ADR D-06).
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: iniciar_atendimento}
+            payload:
+              type: object
+              additionalProperties: false
+      unevaluatedProperties: false
+
     EventoReportarReparo:
+      description: Só texto, em reason. Não aceita foto na v1 (ADR D-21).
       allOf:
         - $ref: '#/components/schemas/HumanEventBase'
         - type: object
@@ -1110,11 +2054,18 @@ components:
             payload:
               type: object
               additionalProperties: false
-              properties:
-                evidence_photo_id:
-                  type: string
-                  format: uuid
-                  description: Foto tratada já existente no tenant.
+      unevaluatedProperties: false
+
+    EventoPedirRetorno:
+      description: De repair_reported para in_progress (ADR D-06).
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: pedir_retorno}
+            payload:
+              type: object
+              additionalProperties: false
       unevaluatedProperties: false
 
     EventoVerificar:
@@ -1125,7 +2076,10 @@ components:
             action: {const: verificar}
             payload:
               type: object
-              description: Sem evidência posterior adequada, a verificação é recusada (R1 T06).
+              description: >-
+                Foto ligada à ocorrência como verificacao em occurrence_photo_links, posterior ao
+                reporte de reparo e com anonimização aprovada. Fora disso, 422
+                evidence_not_eligible.
               additionalProperties: false
               required: [evidence_photo_id]
               properties:
@@ -1140,7 +2094,10 @@ components:
             action: {const: reabrir}
             payload:
               type: object
-              description: Reabertura registra nova evidência e nova versão (R1 §4).
+              description: >-
+                Reabertura registra nova evidência e nova versão (R1 §4). A foto é a da detecção de
+                uma pendência aberta em que esta ocorrência é candidata; a ação grava o vínculo
+                reabertura e resolve a pendência.
               additionalProperties: false
               required: [evidence_photo_id]
               properties:
@@ -1175,7 +2132,9 @@ components:
             action: {const: separar}
             payload:
               type: object
-              description: Move as detecções indicadas para uma nova ocorrência, preservando o histórico.
+              description: >-
+                Move as detecções indicadas para uma nova ocorrência em candidate, preservando o
+                histórico. O id da nova vem em after.new_occurrence_id.
               additionalProperties: false
               required: [detection_ids]
               properties:
@@ -1187,9 +2146,142 @@ components:
                   items: {type: string, format: uuid}
       unevaluatedProperties: false
 
+    ReviewKind:
+      type: string
+      description: Tipo da pendência (ADR E-12). Reparo contestado é verificacao (ADR F-11).
+      enum: [associacao, reabertura, verificacao]
+
+    ReviewReason:
+      type: string
+      description: '[PROPOSTA A2] motivos levantados pelo A4 (assoc-v0), mais o de verificação sem detecção.'
+      enum:
+        - qualidade_insuficiente
+        - proxima_de_rejeitada
+        - candidatas_multiplas
+        - mesma_foto
+        - direcao_divergente
+        - corredor_divergente
+        - possivel_deslocamento
+        - reparo_contestado
+        - possivel_reabertura
+        - passagem_sem_deteccao
+
+    ReviewItem:
+      type: object
+      description: >-
+        Pendência (review_items, review_candidates e review_item_detections; ADR D-08, E-12 e F-05).
+        photo_id é sempre preenchido; detection só pode ser null em verificacao. Foto e detecção são
+        as da primeira passagem.
+      required:
+        - id
+        - kind
+        - reason
+        - state
+        - created_at
+        - last_seen_at
+        - photo_id
+        - captured_at
+        - privacy_state
+        - occurrence_id
+        - detection_count
+        - detection
+        - additional_detections
+        - candidates
+        - resolution
+        - resolved_occurrence_id
+        - resolved_by
+        - resolved_at
+      additionalProperties: false
+      properties:
+        id: {type: string, format: uuid}
+        kind: {$ref: '#/components/schemas/ReviewKind'}
+        reason: {$ref: '#/components/schemas/ReviewReason'}
+        state: {type: string, enum: [open, resolved]}
+        created_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        photo_id: {type: string, format: uuid}
+        captured_at: {type: string, format: date-time}
+        privacy_state: {$ref: '#/components/schemas/PrivacyState'}
+        occurrence_id:
+          type: [string, 'null']
+          format: uuid
+          description: Preenchido quando há uma só candidata (ADR F-05).
+        detection_count:
+          type: integer
+          minimum: 0
+          description: Total de detecções, contando a primeira. Zero só em verificacao.
+        detection:
+          oneOf:
+            - allOf:
+                - $ref: '#/components/schemas/DetectionSummary'
+              unevaluatedProperties: false
+            - type: 'null'
+        additional_detections:
+          type: array
+          description: Detecções que chegaram com a pendência aberta (review_item_detections).
+          items:
+            allOf:
+              - $ref: '#/components/schemas/DetectionSummary'
+            unevaluatedProperties: false
+        candidates:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [occurrence_id, status, distance_m]
+            additionalProperties: false
+            properties:
+              occurrence_id: {type: string, format: uuid}
+              status: {$ref: '#/components/schemas/OccurrenceStatus'}
+              distance_m: {type: number, minimum: 0}
+        resolution:
+          type: [string, 'null']
+          description: As três últimas só aparecem quando a ação de mesmo nome resolveu a pendência.
+          enum: [vincular, criar_ocorrencia, descartar, reabrir, verificar, pedir_retorno, null]
+        resolved_occurrence_id: {type: [string, 'null'], format: uuid}
+        resolved_by: {type: [string, 'null'], format: uuid}
+        resolved_at: {type: [string, 'null'], format: date-time}
+      if:
+        properties: {kind: {enum: [associacao, reabertura]}}
+      then:
+        properties:
+          detection: {type: object}
+          detection_count: {minimum: 1}
+
+    ReviewPage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items: {$ref: '#/components/schemas/ReviewItem'}
+        next_cursor: {type: [string, 'null']}
+
+    ReviewResolveRequest:
+      type: object
+      description: '[PROPOSTA A2] occurrence_id é obrigatório em vincular e proibido nas demais.'
+      required: [client_request_id, expected_detection_count, resolution, reason]
+      additionalProperties: false
+      properties:
+        client_request_id: {type: string, format: uuid}
+        expected_detection_count: {type: integer, minimum: 0}
+        resolution: {type: string, enum: [vincular, criar_ocorrencia, descartar]}
+        reason: {type: string, minLength: 1, maxLength: 500}
+        occurrence_id: {type: string, format: uuid}
+      if:
+        properties: {resolution: {const: vincular}}
+        required: [resolution]
+      then:
+        required: [occurrence_id]
+      else:
+        properties: {occurrence_id: false}
+
     EvidenceLink:
       type: object
-      required: [photo_id, url, expires_at]
+      description: Sem largura e altura na v1 (ADR §1). photo_id é eco opcional do caminho.
+      required: [url, expires_at]
       additionalProperties: false
       properties:
         photo_id: {type: string, format: uuid}
@@ -1205,11 +2297,19 @@ components:
     CoverageShift:
       type: object
       description: '[PROPOSTA A2] contagens deriváveis de shifts e photos.'
-      required: [shift_id, device_id, route_id, started_at, ended_at, photos_received, photos_processed, photos_failed]
+      required:
+        - shift_id
+        - route_id
+        - started_at
+        - ended_at
+        - photos_received
+        - photos_processed
+        - photos_failed
+        - discard_counts
+        - points
       additionalProperties: false
       properties:
         shift_id: {type: string, format: uuid}
-        device_id: {type: string, format: uuid}
         route_id:
           type: [string, 'null']
           format: uuid
@@ -1223,6 +2323,18 @@ components:
           type: integer
           minimum: 0
           description: Soma de privacy_failed e failed.
+        discard_counts:
+          description: null enquanto o turno não foi encerrado.
+          oneOf:
+            - $ref: '#/components/schemas/DiscardCounts'
+            - type: 'null'
+        points:
+          type: array
+          maxItems: 20000
+          description: >-
+            Pontos de captura em ordem de seq, sem horário nem velocidade. [PROPOSTA A2] teto de
+            20.000 por turno.
+          items: {$ref: '#/components/schemas/Point'}
 
     CoverageReport:
       type: object
