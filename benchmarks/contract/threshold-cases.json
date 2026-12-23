@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "source": "synthetic Lupa do Asfalto contract cases",
+  "scope": "complements benchmarks/reference/contract-cases.json: threshold boundaries, class mismatch and matching order",
+  "box_format": "xyxy pixels; 640x640; half-open coordinates",
+  "matching": "same class only; predictions by descending score; each one takes the free ground truth with highest IoU",
+  "iou_threshold": 0.5,
+  "confidence_threshold": 0.4,
+  "thresholds_inclusive": true,
+  "cases": [
+    {"id":"IOU-49","scenario":"IoU 0.49, just below","ground_truth":[{"class":"buraco","box":[100,100,200,200]}],"predictions":[{"class":"buraco","box":[100,100,200,149],"score":0.9}],"expected":{"tp":0,"fp":1,"fn":1,"image_tn":0}},
+    {"id":"IOU-50","scenario":"IoU exactly 0.50","ground_truth":[{"class":"buraco","box":[100,100,200,200]}],"predictions":[{"class":"buraco","box":[100,100,200,150],"score":0.9}],"expected":{"tp":1,"fp":0,"fn":0,"image_tn":0}},
+    {"id":"IOU-51","scenario":"IoU 0.51, just above","ground_truth":[{"class":"buraco","box":[100,100,200,200]}],"predictions":[{"class":"buraco","box":[100,100,200,151],"score":0.9}],"expected":{"tp":1,"fp":0,"fn":0,"image_tn":0}},
+    {"id":"CONF-399","scenario":"score 0.399, just below","ground_truth":[{"class":"buraco","box":[100,100,200,200]}],"predictions":[{"class":"buraco","box":[100,100,200,200],"score":0.399}],"expected":{"tp":0,"fp":0,"fn":1,"image_tn":0}},
+    {"id":"CONF-400","scenario":"score exactly 0.40","ground_truth":[{"class":"buraco","box":[100,100,200,200]}],"predictions":[{"class":"buraco","box":[100,100,200,200],"score":0.4}],"expected":{"tp":1,"fp":0,"fn":0,"image_tn":0}},
+    {"id":"CLASS-01","scenario":"right box, wrong class","ground_truth":[{"class":"buraco","box":[100,100,200,200]}],"predictions":[{"class":"descarte_irregular","box":[100,100,200,200],"score":0.9}],"expected":{"tp":0,"fp":1,"fn":1,"image_tn":0}},
+    {"id":"ORDER-01","scenario":"listed first but lower score: the higher score matches","ground_truth":[{"class":"buraco","box":[100,100,200,200]}],"predictions":[{"class":"buraco","box":[100,100,200,190],"score":0.5},{"class":"buraco","box":[100,100,200,160],"score":0.9}],"expected":{"tp":1,"fp":1,"fn":0,"image_tn":0},"expected_tp_scores":[0.9]},
+    {"id":"TN-02","scenario":"only a prediction below the threshold on a negative image","ground_truth":[],"predictions":[{"class":"buraco","box":[10,10,50,50],"score":0.2}],"expected":{"tp":0,"fp":0,"fn":0,"image_tn":1}}
+  ]
+}
