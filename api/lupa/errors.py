@@ -24,3 +24,11 @@ def not_found():
 
 def invalid_request(message="Requisição inválida."):
     return ApiError(422, "invalid_request", message)
+
+
+def invalid_image(message="Imagem inválida."):
+    return ApiError(422, "invalid_image", message)
+
+
+def too_large():
+    return ApiError(413, "payload_too_large", "Arquivo acima do limite.")

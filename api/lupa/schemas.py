@@ -31,11 +31,18 @@ def _only(pattern: re.Pattern, kind: type):
     return BeforeValidator(check)
 
 
+def _to_utc(value: datetime) -> datetime:
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:  # ano 1 ou 9999, com fuso que sai do calendário
+        raise ValueError("data fora do calendário") from None
+
+
 Id = Annotated[UUID, _only(UUID_TEXT, UUID)]
 Utc = Annotated[
     AwareDatetime,
     _only(RFC3339, datetime),
-    AfterValidator(lambda v: v.astimezone(UTC)),
+    AfterValidator(_to_utc),
     PlainSerializer(lambda v: v.isoformat().replace("+00:00", "Z"), when_used="json"),
 ]
 ProfileCode = Annotated[str, Field(min_length=1, max_length=64)]

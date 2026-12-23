@@ -129,9 +129,12 @@ Dados de campo, imagens de pessoas e placas, credenciais e artefatos de origem o
 Requisitos: [uv](https://docs.astral.sh/uv/) e Docker. Comandos na raiz do repositório.
 
 1. Copie `.env.example` para `.env` e preencha as senhas. Senha com caractere especial precisa ser codificada nas URLs.
-2. Suba o banco: `docker compose up -d --wait`
+2. Suba o banco e o storage: `docker compose up -d --wait`. Crie os quatro usuários do storage, uma vez, trocando `NOME` por `lupa-api`, `lupa-sanitizer`, `lupa-detector` e `lupa-janitor`:
+   `docker compose exec storage sh -c 'versitygw admin --access $ROOT_ACCESS_KEY --secret $ROOT_SECRET_KEY --endpoint-url http://127.0.0.1:7070 create-user --role user --access NOME --secret SENHA'`
 3. Instale as dependências: `uv sync --project api --locked`
 4. Rode os testes: `uv run --project api --env-file .env pytest`
+
+Sem Docker, o `moto` em modo servidor serve para tudo, menos para as permissões: acrescente `--ignore=api/tests/test_storage_permissions.py`. No CI roda a suíte inteira, com VersityGW.
 
 A suíte cria e apaga bancos `lupa_test_*` e redefine as senhas dos papéis `lupa_*` do servidor. Use só servidor de teste. Depois dela, repita o `lupa.bootstrap` se for subir a API no mesmo servidor.
 
@@ -141,5 +144,8 @@ Para subir a API, em ordem, dentro de `api/`:
 uv run --env-file ../.env python -m lupa.bootstrap
 uv run --env-file ../.env alembic upgrade head
 uv run --env-file ../.env python -m lupa.provision municipio.json
+LUPA_STORAGE_ACCESS_KEY=lupa-admin LUPA_STORAGE_SECRET_KEY=... uv run --env-file ../.env python -m lupa.bootstrap_storage
 uv run --env-file ../.env uvicorn lupa.main:app
 ```
+
+`python -m lupa.janitor`, com a chave `lupa-janitor`, apaga originais tratados ou vencidos e órfãos. Precisa ser agendado, no máximo a cada 30 min: o prazo gravado é de 23 h e o limite é de 24 h.

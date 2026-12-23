@@ -1,5 +1,8 @@
 """Banco real, dois municípios fictícios, papéis reais. Sem banco, a suíte falha: não pula."""
 
+import hashlib
+import io
+import json
 import os
 import secrets
 from datetime import timedelta
@@ -14,13 +17,17 @@ from alembic.config import Config
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine, make_url, text
 
 from lupa.bootstrap import LOGINS, bootstrap
+from lupa.bootstrap_storage import API as API_USER
+from lupa.bootstrap_storage import DETECTOR, JANITOR, SANITIZER, bootstrap_storage
 from lupa.db import get_engine, set_tenant
 from lupa.provision import NewMunicipality, provision
 from lupa.schemas import utcnow
-from lupa.settings import get_settings
+from lupa.settings import StorageSettings, get_settings
+from lupa.storage import Storage, get_storage
 
 API = Path(__file__).parents[1]
 ISSUER = "https://identidade.exemplo.test/auth/v1"
@@ -123,18 +130,51 @@ def keys():
 
 
 @pytest.fixture(scope="session")
-def client(db, keys):
+def storage():
+    """Buckets próprios da execução e um cliente por papel. Sem storage, a suíte falha: não pula."""
+    names = ("ENDPOINT", "ADMIN_ACCESS_KEY", "ADMIN_SECRET_KEY", "ROLE_SECRET_KEY")
+    env = {name: os.environ.get(f"LUPA_TEST_STORAGE_{name}") for name in names}
+    if not all(env.values()):
+        pytest.fail("Defina LUPA_TEST_STORAGE_*, apontando para um storage de teste. Ver README.")
+    run_id = uuid4().hex[:12]
+
+    def connect(access_key, secret_key) -> Storage:
+        return Storage(
+            StorageSettings(
+                storage_endpoint=env["ENDPOINT"],
+                storage_raw_bucket=f"lupa-test-{run_id}-quarentena",
+                storage_redacted_bucket=f"lupa-test-{run_id}-tratado",
+                storage_access_key=access_key,
+                storage_secret_key=secret_key,
+            )
+        )
+
+    admin = connect(env["ADMIN_ACCESS_KEY"], env["ADMIN_SECRET_KEY"])
+    bootstrap_storage(admin)
+    roles = {"api": API_USER, "sanitizer": SANITIZER, "detector": DETECTOR, "janitor": JANITOR}
+    clients = {role: connect(user, env["ROLE_SECRET_KEY"]) for role, user in roles.items()}
+    return SimpleNamespace(endpoint=env["ENDPOINT"], secret=env["ROLE_SECRET_KEY"], admin=admin, **clients)
+
+
+@pytest.fixture(scope="session")
+def client(db, keys, storage):
     env = {
         "LUPA_DATABASE_URL": db.api.url.render_as_string(hide_password=False),
         "LUPA_DEVICE_TOKEN_SECRET": secrets.token_urlsafe(48),
         "LUPA_USER_JWT_PUBLIC_KEY": keys.public,
         "LUPA_USER_JWT_ISSUER": ISSUER,
+        "LUPA_STORAGE_ENDPOINT": storage.endpoint,
+        "LUPA_STORAGE_RAW_BUCKET": storage.api.raw,
+        "LUPA_STORAGE_REDACTED_BUCKET": storage.api.redacted,
+        "LUPA_STORAGE_ACCESS_KEY": API_USER,
+        "LUPA_STORAGE_SECRET_KEY": storage.secret,
     }
     with pytest.MonkeyPatch.context() as patch:
         for name, value in env.items():
             patch.setenv(name, value)
         get_settings.cache_clear()
         get_engine.cache_clear()
+        get_storage.cache_clear()
         from lupa.main import app
 
         with TestClient(app, raise_server_exceptions=False) as test_client:
@@ -142,6 +182,7 @@ def client(db, keys):
         get_engine().dispose()
     get_settings.cache_clear()
     get_engine.cache_clear()
+    get_storage.cache_clear()
 
 
 @pytest.fixture(scope="session")
@@ -176,6 +217,82 @@ def enroll(client, user_token):
         done = client.post("/v1/device/enroll", json={"enrollment_code": issued.json()["enrollment_code"]})
         assert done.status_code == 201, done.text
         return done.json()
+
+    return run
+
+
+def make_jpeg(size=(64, 48), color=None, **options) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, color or tuple(secrets.token_bytes(3))).save(out, "JPEG", **options)
+    return out.getvalue()
+
+
+class Phone:
+    """Aparelho sintético cadastrado, com um turno aberto."""
+
+    def __init__(self, client, device):
+        self.client, self.public_id = client, device["device_public_id"]
+        body = {k: device[k] for k in ("device_public_id", "device_key")}
+        token = client.post("/v1/device/token", json=body).json()["access_token"]
+        self.headers = {"Authorization": f"Bearer {token}"}
+        self.shift_id, self.seq = self.open_shift(), 0
+
+    def open_shift(self) -> str:
+        shift = {
+            "shift_id": str(uuid4()),
+            "started_at": utcnow().isoformat(),
+            "camera_profile": "front-fixed-v1",
+            "app_version": "0.1.0",
+        }
+        done = self.client.post("/v1/shifts", json=shift, headers=self.headers)
+        assert done.status_code == 201, done.text
+        return shift["shift_id"]
+
+    def metadata(self, jpeg: bytes, **changes) -> dict:
+        self.seq += 1
+        now = utcnow().isoformat()
+        with Image.open(io.BytesIO(jpeg)) as image:
+            width, height = image.size
+        return {
+            "photo_id": str(uuid4()),
+            "shift_id": self.shift_id,
+            "seq": self.seq,
+            "captured_at": now,
+            "gps_at": now,
+            "position": {"lat": -23.5505, "lon": -46.6333, "accuracy_m": 6.2},
+            "speed_mps": 8.2,
+            "heading_deg": 125.0,
+            "camera_profile": "front-fixed-v1",
+            "image": {"width": width, "height": height, "sha256": hashlib.sha256(jpeg).hexdigest()},
+            **changes,
+        }
+
+    def send(self, metadata, jpeg: bytes, **kwargs):
+        body = metadata if isinstance(metadata, bytes) else json.dumps(metadata).encode()
+        parts = {"metadata": (None, body, "application/json"), "image": ("foto.jpg", jpeg, "image/jpeg")}
+        return self.client.post("/v1/photos", files=parts, headers=self.headers, **kwargs)
+
+    def upload(self, **changes) -> dict:
+        """Foto nova aceita; devolve os metadados."""
+        jpeg = make_jpeg()
+        metadata = self.metadata(jpeg, **changes)
+        done = self.send(metadata, jpeg)
+        assert done.status_code == 202, done.text
+        return metadata
+
+
+@pytest.fixture
+def phone(client, enroll):
+    return lambda tenant=A: Phone(client, enroll(tenant))
+
+
+@pytest.fixture
+def raw_objects(storage):
+    """Chaves na quarentena, vistas pelo administrador."""
+
+    def run() -> set[str]:
+        pages = storage.admin.client.get_paginator("list_objects_v2").paginate(Bucket=storage.admin.raw)
+        return {o["Key"] for page in pages for o in page.get("Contents", [])}
 
     return run
 

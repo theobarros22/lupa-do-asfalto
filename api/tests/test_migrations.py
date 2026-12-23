@@ -46,7 +46,7 @@ def test_each_step_goes_down_and_up(server):
     db = server()
     upgrade(db)
     full = snapshot(db)
-    for revision in ("0004", "0003", "0002", "0001"):
+    for revision in ("0005", "0004", "0003", "0002", "0001"):
         downgrade(db, revision)
         upgrade(db)
         assert snapshot(db) == full, revision

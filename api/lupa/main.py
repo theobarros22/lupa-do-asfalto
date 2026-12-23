@@ -11,13 +11,14 @@ from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
-from . import devices
+from . import devices, ingest, shifts
 from .audit import request_id
 from .auth import User, refuse_tenant_param, require_user
 from .db import transaction
 from .errors import ApiError
 from .schemas import Department, DepartmentList, Health, Me, Municipality
 from .settings import get_settings
+from .storage import StorageError, get_storage
 
 log = logging.getLogger("lupa")
 
@@ -25,7 +26,8 @@ log = logging.getLogger("lupa")
 # O contrato publicado é docs/protocols/openapi.yaml, não o gerado pelo framework.
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    get_settings()  # configuração errada impede a partida, em vez de virar 401 para todo mundo
+    get_settings()
+    get_storage()  # configuração errada impede a partida, em vez de virar 401 para todo mundo
     yield
 
 
@@ -74,6 +76,8 @@ def failure(status: int, code: str, message: str, headers: dict | None = None) -
 
 @app.exception_handler(ApiError)
 async def api_error(_: Request, exc: ApiError):
+    if exc.status == 503:
+        return unavailable()
     return failure(exc.status, exc.code, exc.message)
 
 
@@ -107,6 +111,12 @@ async def database_error(_: Request, exc: Exception):
     return failure(500, "unavailable", "Erro interno.")
 
 
+@app.exception_handler(StorageError)
+async def storage_error(_: Request, exc: StorageError):
+    log.error("storage request_id=%s tipo=%s", request_id.get(), exc)
+    return unavailable()
+
+
 @app.get("/healthz", dependencies=[Depends(refuse_tenant_param)])
 def healthz() -> Health:
     return Health()
@@ -116,6 +126,7 @@ def healthz() -> Health:
 def readyz() -> Health:
     with transaction() as conn:
         conn.execute(text("SELECT 1 FROM app.municipalities LIMIT 0"))
+    get_storage().check()
     return Health()
 
 
@@ -138,4 +149,5 @@ def departments(user: AnyUser) -> DepartmentList:
     return DepartmentList(items=[Department.model_validate(r._mapping) for r in rows])
 
 
-app.include_router(devices.router)
+for module in (devices, shifts, ingest):
+    app.include_router(module.router)

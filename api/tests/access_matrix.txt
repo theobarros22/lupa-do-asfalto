@@ -24,6 +24,12 @@ devices | lupa_api | INSERT | *
 devices | lupa_api | SELECT | camera_profile_id, created_at, id, last_seen_at, public_id, revoked_at, tenant_id
 devices | lupa_api | UPDATE | last_seen_at, revoked_at
 devices | lupa_resolver | SELECT | *
+jobs | lupa_api | INSERT | input_version, job_type, target_id, tenant_id
+jobs | lupa_queue | INSERT | input_version, job_type, target_id, tenant_id
+jobs | lupa_queue | SELECT | *
+jobs | lupa_queue | UPDATE | attempts, error_code, lease_token, lease_until, next_run_at, state
+jobs | lupa_worker_detector | SELECT | attempts, created_at, error_code, id, input_version, job_type, lease_until, next_run_at, state, target_id, tenant_id
+jobs | lupa_worker_sanitizer | SELECT | attempts, created_at, error_code, id, input_version, job_type, lease_until, next_run_at, state, target_id, tenant_id
 memberships | lupa_api | SELECT | *
 memberships | lupa_provision | INSERT | *
 memberships | lupa_provision | SELECT | *
@@ -57,11 +63,16 @@ device_enrollment_codes | resolver_read | PERMISSIVE | SELECT | lupa_resolver | 
 device_enrollment_codes | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
 devices | resolver_read | PERMISSIVE | SELECT | lupa_resolver | true CHECK None
 devices | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
+jobs | api_only_sanitize | RESTRICTIVE | INSERT | lupa_api | None CHECK (job_type = 'sanitize'::text)
+jobs | queue_lease | PERMISSIVE | UPDATE | lupa_queue | true CHECK true
+jobs | queue_next | PERMISSIVE | INSERT | lupa_queue | None CHECK ((job_type = 'detect'::text) AND (state = 'pending'::text))
+jobs | queue_read | PERMISSIVE | SELECT | lupa_queue | true CHECK None
+jobs | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
 memberships | resolver_read | PERMISSIVE | SELECT | lupa_resolver | true CHECK None
 memberships | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
 municipalities | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (id = app.current_tenant()) CHECK (id = app.current_tenant())
 photos | failed_is_final | RESTRICTIVE | UPDATE | lupa_worker_detector, lupa_worker_sanitizer | (processing_state <> 'failed'::text) CHECK true
 photos | janitor_expire | PERMISSIVE | UPDATE | lupa_janitor | ((raw_deleted_at IS NULL) AND ((privacy_state = 'approved'::text) OR (raw_expires_at <= now()))) CHECK ((privacy_state = 'approved'::text) OR (raw_expires_at <= now()))
-photos | janitor_read | PERMISSIVE | SELECT | lupa_janitor | ((privacy_state = 'approved'::text) OR (created_at <= (now() - '12:00:00'::interval))) CHECK None
+photos | janitor_read | PERMISSIVE | SELECT | lupa_janitor | true CHECK None
 photos | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
 shifts | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())

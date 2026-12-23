@@ -35,6 +35,28 @@ jobs:
       - run: uv sync --locked
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
+      - name: Storage de teste (VersityGW)
+        run: |
+          go install github.com/versity/versitygw/cmd/versitygw@v1.9.0
+          gw="$(go env GOPATH)/bin/versitygw"
+          export ROOT_ACCESS_KEY=lupa-admin ROOT_SECRET_KEY="$(openssl rand -hex 24)"
+          roles="$(openssl rand -hex 24)"
+          echo "::add-mask::$ROOT_SECRET_KEY"
+          echo "::add-mask::$roles"
+          mkdir -p "$RUNNER_TEMP/s3" "$RUNNER_TEMP/iam"
+          nohup "$gw" --port 127.0.0.1:7070 --health /health --iam-dir "$RUNNER_TEMP/iam" posix "$RUNNER_TEMP/s3" \
+            > "$RUNNER_TEMP/versitygw.log" 2>&1 &
+          curl -s --retry 30 --retry-delay 1 --retry-connrefused --fail http://127.0.0.1:7070/health
+          for user in lupa-api lupa-sanitizer lupa-detector lupa-janitor; do
+            "$gw" admin --access "$ROOT_ACCESS_KEY" --secret "$ROOT_SECRET_KEY" --endpoint-url http://127.0.0.1:7070 \
+              create-user --access "$user" --secret "$roles" --role user
+          done
+          {
+            echo "LUPA_TEST_STORAGE_ENDPOINT=http://127.0.0.1:7070"
+            echo "LUPA_TEST_STORAGE_ADMIN_ACCESS_KEY=$ROOT_ACCESS_KEY"
+            echo "LUPA_TEST_STORAGE_ADMIN_SECRET_KEY=$ROOT_SECRET_KEY"
+            echo "LUPA_TEST_STORAGE_ROLE_SECRET_KEY=$roles"
+          } >> "$GITHUB_ENV"
       - run: uv run --no-sync pytest
       - name: Vulnerabilidades conhecidas nas dependências
         run: |

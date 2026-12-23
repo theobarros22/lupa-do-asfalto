@@ -33,6 +33,12 @@ def new_secret() -> str:
 
 
 @dataclass(frozen=True)
+class DeviceIdentity:
+    tenant_id: UUID
+    device_id: UUID
+
+
+@dataclass(frozen=True)
 class User:
     tenant_id: UUID
     user_id: UUID
@@ -83,6 +89,8 @@ def _decode(token: str, settings: Settings) -> tuple[str, dict]:
             options={"require": required},
         )
         UUID(claims["sub"])
+        if kind == "device":
+            UUID(claims["tid"])
         return kind, claims
     except jwt.ExpiredSignatureError:
         raise errors.token_expired() from None
@@ -108,30 +116,65 @@ def refuse_tenant_param(request: Request) -> None:
         raise errors.invalid_request("Parâmetro não permitido.")
 
 
+def wrong_principal():
+    return errors.ApiError(403, "wrong_principal", "Credencial de outro tipo.")
+
+
+def _user(claims: dict, roles: tuple[str, ...]) -> User:
+    if claims.get("aal") != "aal2":
+        raise errors.ApiError(403, "mfa_required", "Confirme o segundo fator.")
+    user_id = UUID(claims["sub"])
+    with transaction() as conn:
+        row = conn.execute(text("SELECT * FROM app.resolve_membership(:u)"), {"u": user_id}).first()
+        if row:
+            set_tenant(conn, row.tenant_id)
+        if not row or not conn.scalar(text("SELECT active FROM app.municipalities")):
+            raise errors.ApiError(403, "no_membership", "Usuário sem vínculo ativo.")
+    if row.role not in roles:
+        raise errors.ApiError(403, "role_forbidden", "Seu papel não permite esta ação.")
+    return User(row.tenant_id, user_id, row.role, row.department_id)
+
+
+def _device(claims: dict) -> DeviceIdentity:
+    device = DeviceIdentity(UUID(claims["tid"]), UUID(claims["sub"]))
+    with transaction(device.tenant_id) as conn:
+        check_device(conn, device.device_id)
+    return device
+
+
 def require_user(*roles: str):
     """Papéis que podem usar a rota; o papel é conferido antes de qualquer objeto.
 
     A conexão é devolvida antes de a rota começar. Segurá-la aqui trava a API sob carga: a rota
-    espera uma thread que está ocupada esperando conexão.
+    espera uma thread que está ocupada esperando conexão. Vale para as três dependências.
     """
 
     def dependency(request: Request, decoded: Decoded) -> User:
         kind, claims = decoded
         if kind != "user":
-            raise errors.ApiError(403, "wrong_principal", "Credencial de outro tipo.")
-        if claims.get("aal") != "aal2":
-            raise errors.ApiError(403, "mfa_required", "Confirme o segundo fator.")
-        user_id = UUID(claims["sub"])
-        with transaction() as conn:
-            row = conn.execute(text("SELECT * FROM app.resolve_membership(:u)"), {"u": user_id}).first()
-            if row:
-                set_tenant(conn, row.tenant_id)
-            if not row or not conn.scalar(text("SELECT active FROM app.municipalities")):
-                raise errors.ApiError(403, "no_membership", "Usuário sem vínculo ativo.")
-        if row.role not in roles:
-            raise errors.ApiError(403, "role_forbidden", "Seu papel não permite esta ação.")
+            raise wrong_principal()
+        user = _user(claims, roles)
         refuse_tenant_param(request)
-        return User(row.tenant_id, user_id, row.role, row.department_id)
+        return user
+
+    return Depends(dependency)
+
+
+def require_device(request: Request, decoded: Decoded) -> DeviceIdentity:
+    kind, claims = decoded
+    if kind != "device":
+        raise wrong_principal()
+    device = _device(claims)
+    refuse_tenant_param(request)
+    return device
+
+
+def device_or_user(*roles: str):
+    def dependency(request: Request, decoded: Decoded) -> DeviceIdentity | User:
+        kind, claims = decoded
+        principal = _device(claims) if kind == "device" else _user(claims, roles)
+        refuse_tenant_param(request)
+        return principal
 
     return Depends(dependency)
 

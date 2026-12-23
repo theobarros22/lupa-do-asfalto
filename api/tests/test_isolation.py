@@ -21,7 +21,12 @@ APP = ("api", "sanitizer", "detector", "janitor", "provision")
 MATRIX = Path(__file__).with_name("access_matrix.txt")
 TENANT_FREE = {"municipalities", "alembic_version"}
 SAME_PHOTO = UUID("ffffffff-0000-4000-8000-000000000001")
-DEFINER = {"resolve_membership", "resolve_device", "consume_enrollment_code"}
+# função SECURITY DEFINER -> (dono, único papel que executa)
+DEFINER = {
+    **dict.fromkeys(("resolve_membership", "resolve_device", "consume_enrollment_code"), ("lupa_resolver", "api")),
+    **dict.fromkeys(("claim_sanitize_job", "complete_sanitize_job", "fail_sanitize_job"), ("lupa_queue", "sanitizer")),
+    **dict.fromkeys(("claim_detect_job", "complete_detect_job", "fail_detect_job"), ("lupa_queue", "detector")),
+}
 
 
 @contextmanager
@@ -109,7 +114,7 @@ def readable_column(conn, role, table):
 def test_db_01_every_table_is_protected(db, seeded):
     with db.admin.connect() as conn:
         found = tables(conn)
-    assert len(found) == 10
+    assert len(found) == 11
     for name, row in found.items():
         if name == "alembic_version":
             continue
@@ -140,7 +145,9 @@ def test_db_04_without_context_sees_nothing(db, seeded, as_role, role):
         if context == "":
             conn.execute(text("SELECT set_config('app.tenant_id', '', true)"))
         for table in tables(conn):
-            column = table != "alembic_version" and readable_column(conn, f"lupa_login_{role}", table)
+            if table == "alembic_version" or (role == "janitor" and table == "photos"):
+                continue  # o janitor não tem município; ver test_db_23
+            column = readable_column(conn, f"lupa_login_{role}", table)
             if column:
                 assert scalar(conn, f"SELECT count({column}) FROM app.{table}") == 0, (role, table)
 
@@ -156,7 +163,8 @@ def test_db_01_update_does_not_reach_other_tenant(seeded, as_role):
         text("UPDATE app.devices SET revoked_at = now() WHERE id = :d"), {"d": seeded[B]["d"]}
     ).rowcount
     assert changed == 0
-    assert conn.execute(text("UPDATE app.shifts SET state = state")).rowcount == 1
+    everyone = dict(as_role("admin").execute(text("SELECT tenant_id, count(*) FROM app.shifts GROUP BY 1")).all())
+    assert everyone[B] and conn.execute(text("UPDATE app.shifts SET state = state")).rowcount == everyone[A]
 
 
 def test_db_02_cannot_write_into_other_tenant(seeded, as_role):
@@ -234,7 +242,8 @@ def test_db_10_only_sanitizer_and_janitor_read_the_raw_key(seeded, as_role):
             as_role(role, A).execute(text("SELECT raw_key FROM app.photos"))
         with denied():
             as_role(role, A).execute(text("SELECT * FROM app.photos"))
-    assert scalar(as_role("sanitizer", A), "SELECT raw_key FROM app.photos") == "quarentena/x"
+    raw_key = "SELECT raw_key FROM app.photos WHERE id = :p"
+    assert scalar(as_role("sanitizer", A), raw_key, p=SAME_PHOTO) == "quarentena/x"
 
 
 @pytest.mark.parametrize("role", APP)
@@ -267,18 +276,19 @@ def test_db_13_14_15_security_definer_inventory(db):
                               WHERE grantee = 0) AS pub
                     FROM pg_proc WHERE pronamespace = 'app'::regnamespace""")
         ).all()
-        assert {r.proname for r in rows if r.prosecdef} == DEFINER
+        assert {r.proname for r in rows if r.prosecdef} == set(DEFINER)
         for r in rows:
             assert not r.pub, r.sig
             assert r.proconfig == ["search_path=pg_catalog, pg_temp"], r.sig
             if r.prosecdef:
-                assert r.owner == "lupa_resolver"
+                owner, executor = DEFINER[r.proname]
+                assert r.owner == owner
                 can = {
                     x
                     for x in APP
                     if scalar(conn, "SELECT has_function_privilege(:r, :f, 'EXECUTE')", r=f"lupa_login_{x}", f=r.sig)
                 }
-                assert can == {"api"}, r.sig
+                assert can == {executor}, r.sig
 
 
 def test_db_14_search_path_attack_does_not_change_the_result(db, seeded, as_role):
@@ -412,11 +422,13 @@ def test_db_20_one_active_membership_per_person(db):
 def test_db_23_janitor_limits(db, seeded, as_role):
     conn = as_role("janitor")
     count = "SELECT count(id) FROM app.photos WHERE id = :p"
-    assert scalar(conn, count, p=SAME_PHOTO) == 0  # recentes e não tratadas: invisíveis
+    assert scalar(conn, count, p=SAME_PHOTO) == 2  # vê que existem, para não apagar como órfão
+    change = "UPDATE app.photos SET raw_deleted_at = now() WHERE id = :p"
+    assert conn.execute(text(change), {"p": SAME_PHOTO}).rowcount == 0  # mas não altera antes do prazo
     for column in ("capture_point", "sha256", "device_id"):
         with denied():
             as_role("janitor").execute(text(f"SELECT {column} FROM app.photos"))
-    for table in ("devices", "memberships", "shifts"):
+    for table in ("devices", "memberships", "shifts", "jobs"):
         with denied():
             as_role("janitor").execute(text(f"SELECT tenant_id FROM app.{table}"))
     with denied():

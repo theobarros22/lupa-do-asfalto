@@ -6,10 +6,21 @@ from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
-    """Configuração por ambiente (LUPA_*). Sem padrão para segredo: faltou, não sobe."""
+class StorageSettings(BaseSettings):
+    """Storage S3 privado. Cada processo recebe só a credencial do seu papel (ADR-0003 J-10)."""
 
     model_config = SettingsConfigDict(env_prefix="LUPA_", extra="ignore", hide_input_in_errors=True)
+
+    storage_endpoint: str = Field(pattern=r"^https?://")
+    storage_region: str = "us-east-1"
+    storage_raw_bucket: str = "lupa-quarentena"
+    storage_redacted_bucket: str = "lupa-tratado"
+    storage_access_key: str = Field(min_length=1)
+    storage_secret_key: SecretStr = Field(min_length=16)
+
+
+class Settings(StorageSettings):
+    """Configuração por ambiente (LUPA_*). Sem padrão para segredo: faltou, não sobe."""
 
     database_url: SecretStr
     device_token_secret: SecretStr = Field(min_length=32)
@@ -18,6 +29,10 @@ class Settings(BaseSettings):
     user_jwt_public_key: str
     user_jwt_issuer: str
     user_jwt_audience: str = "authenticated"
+
+    # Relógio do aparelho em relação ao do servidor (ADR-0003 J-09).
+    capture_max_future_s: int = Field(default=300, ge=0)
+    capture_max_past_days: int = Field(default=30, ge=1)
 
     @field_validator("user_jwt_public_key")
     @classmethod

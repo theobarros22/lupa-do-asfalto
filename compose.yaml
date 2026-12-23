@@ -1,4 +1,4 @@
-# Só desenvolvimento e teste local. O storage privado entra no T03.
+# Só desenvolvimento e teste local.
 services:
   db:
     image: postgis/postgis:16-3.4
@@ -11,5 +11,20 @@ services:
       test: ["CMD-SHELL", "pg_isready -U postgres -d lupa -h 127.0.0.1"]
       interval: 5s
       retries: 20
+  storage:
+    image: versity/versitygw:v1.9.0
+    environment:
+      ROOT_ACCESS_KEY: lupa-admin
+      ROOT_SECRET_KEY: ${LUPA_STORAGE_ADMIN_SECRET:?defina no .env}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - mkdir -p /data/s3 /data/iam && exec versitygw --port :7070 --health /health --iam-dir /data/iam posix /data/s3
+    ports: ["127.0.0.1:7070:7070"]
+    volumes: ["storage:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7070/health"]
+      interval: 5s
+      retries: 20
 volumes:
   db:
+  storage:

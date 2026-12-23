@@ -52,7 +52,7 @@ def test_every_operation_declares_state_and_task():
         assert op["x-tarefa"] in {f"T0{n}" for n in range(1, 9)}, key
 
 
-def test_served_routes_are_exactly_the_t01_ones():
+def test_served_routes_are_exactly_the_delivered_ones():
     served = {(m, r.path) for r in app.routes if isinstance(r, APIRoute) for m in r.methods}
     included = {
         (m, r.path)
@@ -61,7 +61,7 @@ def test_served_routes_are_exactly_the_t01_ones():
         if isinstance(r, APIRoute)
         for m in r.methods
     }
-    assert served | included == {k for k, op in OPERATIONS.items() if op["x-tarefa"] == "T01"}
+    assert served | included == {k for k, op in OPERATIONS.items() if op["x-tarefa"] in ("T01", "T03")}
 
 
 def variation(change: dict) -> dict:
