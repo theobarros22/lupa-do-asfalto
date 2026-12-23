@@ -65,9 +65,7 @@ As correções não passaram por segunda revisão independente.
 
 O GitHub Pages foi ligado no repositório e publica a pasta `docs/` inteira, embora o repositório seja privado. Em 2026-12-22 (horário local), a matriz de ameaças e o registro comercial abriram sem autenticação. Não há credencial nem dado pessoal de terceiros nesses documentos, mas eles descrevem as lacunas de segurança do projeto.
 
-Correção preparada nesta branch: `docs/_config.yml` exclui as pastas internas e mantém `interactive/` e `assets/`, com teste. **Só vale depois de chegar a `main`**, e a geração do site não foi testada aqui. Cópias em cache ou em buscadores podem persistir.
-
-Por isso o T01 foi publicado só em branch: enviar a `main` gera um novo site público.
+**Corrigido em 2026-12-23**, com autorização do Theo para mesclar em `main` (ec9fd16). `docs/_config.yml` exclui as pastas internas e mantém `interactive/` e `assets/`, com teste. Depois da nova geração do site, sete endereços internos, de todas as pastas excluídas, deixaram de abrir, e a vitrine continuou no ar. Cópias em cache ou em buscadores podem persistir.
 
 ## 8. Pendências
 
