@@ -91,12 +91,22 @@ git pull --ff-only
 
 Próximo passo do integrador, depois da resposta do Theo ao item 8.1: registrar em ADR as decisões das 21 divergências, mandar os agentes corrigirem os defeitos abertos e, se houver autorização, abrir o T01.
 
-## 10. Commit recebido durante o T00
+## 10. Base de avaliação R1.2, recebida durante o T00
 
-Em 2026-12-22, às 22:07, o Theo publicou em `main` o commit b474da7 ("Base de avaliação R1.2"): cinco históricos de treino, 39 gráficos, lista de 18 pares visuais e dez casos sintéticos, em `benchmarks/reference/`. O integrador mesclou esse commit sem alterá-lo. Ele **não passou por revisão** neste T00.
+Em 2026-12-22, às 22:07, o Theo publicou em `main` o commit b474da7, com `benchmarks/reference/`. O integrador mesclou sem alterar e conferiu depois, com script próprio (biblioteca padrão do Python).
 
-Pontos a conferir antes de usar esse material:
+**Conferido e correto:** 116 entradas no catálogo; 44 arquivos arquivados com tamanho e SHA-256 iguais aos do catálogo; 39 gráficos; 206 épocas em cinco históricos; métricas da última época iguais às dos CSVs; 18 pares visuais; dez casos sintéticos com TP 3, FP 5, FN 4 e TN por imagem 1.
 
-- Os 39 gráficos e os CSVs são cópias de arquivos de dois repositórios do Hugging Face cuja licença está marcada como divergente no inventário do A3. A redistribuição precisa entrar no parecer jurídico. O repositório é privado, o que limita o risco por ora.
-- O A3 não conseguiu identificar qual modelo as pastas `val`, `val-2` e `val-3` avaliam.
-- Os dez casos sintéticos de `contract-cases.json` são próprios do projeto e podem ser usados em T01 sem restrição de licença. Falta confrontá-los com a fixture ouro proposta pelo A3.
+A conferência de hash prova que os arquivos batem com o catálogo do próprio repositório. Não foi refeita a comparação com os originais no Hugging Face.
+
+**Ressalvas:**
+
+| ID | Sev. | Achado | Correção |
+| --- | --- | --- | --- |
+| R12-1 | importante | Os dez casos não testam os limiares. O IoU entre alvo e previsão é no máximo 0,02 ou no mínimo 0,81, então um avaliador com limiar de IoU errado (0,1 ou 0,8, por exemplo) passa em todos. No score, qualquer limiar entre 0,39 e 0,64 também passa. | Acrescentar casos com IoU logo abaixo, igual e logo acima de 0,50, e com score igual a 0,40. |
+| R12-2 | importante | Os 39 gráficos e quatro dos cinco CSVs foram copiados com base na licença MIT do card, que o inventário do A3 marca como divergente. | Incluir no parecer jurídico. Manter o repositório privado até lá. |
+| R12-3 | menor | Faltam casos de classe errada e de classe sem previsões, previstos no protocolo do A3 (§3.4). | Acrescentar no T01. |
+| R12-4 | menor | No card nsr, o tamanho do YOLOv8n (23,36 MB) coincide com o peso da execução abandonada na época 3, e o mAP50 (0,3936) com o da execução de 50 épocas. O card parece misturar duas execuções. | Não usar essa linha como baseline. |
+| R12-5 | menor | Os nomes dos cenários sintéticos ("à noite", "remendo", "sombra") são rótulos. Não há imagem, então nada foi testado nessas condições. | Não citar como cobertura desses cenários. |
+
+A base serve para validar o avaliador e como histórico externo. Não mede o desempenho do Lupa do Asfalto.
