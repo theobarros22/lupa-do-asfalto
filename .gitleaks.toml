@@ -1,0 +1,10 @@
+# Regras padrão, com uma exceção: o código público do perfil de câmera, que a regra genérica
+# confunde com chave quando aparece ao lado de um argumento DEVICE_KEY nos testes do app.
+# Exceção nova: valor exato e conferido, nunca arquivo ou pasta inteira.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Código do perfil de câmera"
+regexTarget = "secret"
+regexes = ['''^front-fixed-v1$''']

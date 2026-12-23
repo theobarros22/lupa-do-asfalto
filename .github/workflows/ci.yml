@@ -30,7 +30,7 @@ jobs:
       - name: Segredos no histórico
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
-          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner .
+          "$(go env GOPATH)/bin/gitleaks" git --redact --verbose --no-banner .
       - run: pipx install uv==0.11.32
       - run: uv sync --locked
       - run: uv run --no-sync ruff check .
