@@ -5,6 +5,7 @@
 - **Status:** PROPOSTA, não congelada (Gate 0 pendente)
 - **Data:** 2026-12-22
 - **Commit base:** bad80f6
+- **Revisão:** corrigido após a [revisão independente](../../reports/t00/revisao-a3.md) e alinhado ao [ADR-0002](../../adr/ADR-0002-decisoes-de-contrato-para-t01.md). Em conflito, vale o ADR-0002.
 
 Este documento é planejamento. Nenhum peso, dataset ou imagem foi baixado; nenhum modelo foi executado; nenhuma métrica aqui é "medida por nós". Tudo o que vem de card ou CSV de terceiros é "reportado pelo autor". O A3 não é advogado: a matriz registra o que cada fonte diz e marca como pendência jurídica o que depende de interpretação.
 
@@ -16,7 +17,7 @@ Referências internas: [R1](../../superpowers/plans/lupa-do-asfalto-r1.md) §4 e
 
 1. O código interno é uma string estável (`class_code` de `detections`, R1 §3). Índices numéricos pertencem a um dataset ou a um arquivo de pesos em uma revisão específica e nunca são taxonomia universal.
 2. Todo mapeamento externo → interno é declarado por (fonte, versão ou revisão, rótulo de origem). Sem essa tripla, não há mapeamento.
-3. O detector em produção só devolve as classes do MVP (R1 §2, passo 5). Rótulos auxiliares existem apenas na rotulagem, no treino e na análise de erros.
+3. O detector em produção só devolve as classes do MVP (R1 §2, passo 5; ADR-0002, D-01). Os códigos auxiliares são marcações por imagem, usadas na seleção de negativos difíceis e na análise de erros. Não são classes do detector, não têm caixa e não entram no contrato.
 4. Classe de origem sem correspondência não vira negativo. Fica "fora do escopo" e a imagem não é tratada como livre de alvo (R1.1 §3, segundo item).
 
 ### 1.2 Classes do MVP (R1 R4)
@@ -28,7 +29,7 @@ Referências internas: [R1](../../superpowers/plans/lupa-do-asfalto-r1.md) §4 e
 
 As definições acima são ponto de partida para o guia ilustrado de rotulagem de T04; não estão congeladas.
 
-### 1.3 Negativos difíceis e rótulos auxiliares (R1 R4, R1 §4 passo 3, R1.1 §3.2 passo 2)
+### 1.3 Marcações de negativo difícil por imagem (R1 R4, R1 §4 passo 3, R1.1 §3.2 passo 2)
 
 | Código interno | O que é | Confunde com |
 |---|---|---|
@@ -41,7 +42,7 @@ As definições acima são ponto de partida para o guia ilustrado de rotulagem d
 | `aux_junta` | Junta ou emenda de pavimento | `buraco` |
 | `neg_sem_alvo` | Imagem revisada e confirmada sem nenhuma classe do MVP | — |
 
-Decisão em aberto (pergunta 1 da §5): anotar os auxiliares com caixa (taxonomia auxiliar) ou apenas marcar a imagem como negativo difícil. O R1 admite as duas formas.
+Decisão do integrador: os códigos `aux_*` só marcam a imagem como negativo difícil, sem caixa própria. Uma imagem pode ter várias marcações, inclusive junto de alvos do MVP. Só `neg_sem_alvo` afirma ausência de alvo e permite contar TN por imagem.
 
 ### 1.4 Mapeamento por fonte e versão
 
@@ -53,7 +54,8 @@ Decisão em aberto (pergunta 1 da §5): anotar os auxiliares com caixa (taxonomi
 | HF `vinothvikas1987/pothole-detection-yolov8`, revisão `b001687`, `data.yaml` | índice `3` = Pothole | `buraco` | Conferido no `data.yaml` dessa revisão. Vale só para esse arquivo de pesos e essa revisão. |
 | Idem | índices `0`, `1`, `2` = Longitudinal, Transverse, Alligator Crack | fora do MVP | Saídas descartadas no adaptador. |
 | Idem | índice `4` = Other | sem mapeamento | O card descreve "Other" como mistura de tampas, remendos, manchas de óleo e marcações. Não corresponde 1:1 a nenhum `aux_*`; não usar como negativo rotulado. |
-| HF `nsr51324/Road_Damage_Object_Detection`, revisão `65f5820` | 7 classes | PENDENTE | Nomes e ordem das sete classes não aparecem no card nem nos `args.yaml`; o `data.yaml` (`/content/road-damage-1/data.yaml`) não está no repositório. Nenhum índice desse modelo pode ser usado até a taxonomia ser identificada. |
+| HF `nsr51324/Road_Damage_Object_Detection`, revisão `65f5820` | `pothole` (nas figuras) | `buraco`, provisório | Nomes lidos nas [figuras arquivadas](../../../benchmarks/reference/charts/), nesta ordem: alligator, block, crack, edge, longitudinal, pothole, transverse. A ordem sugere índice 5 para `pothole`, mas o `data.yaml` não está no repositório: confirmar nos metadados do peso antes de usar qualquer índice. |
+| Idem | `alligator`, `block`, `crack`, `edge`, `longitudinal`, `transverse` | fora do MVP | Não são negativos. Definições de `block`, `crack` e `edge` não documentadas. |
 | Qualquer fonte externa | — | `descarte_irregular` | Sem fonte externa. Exige conjunto local autorizado (R1.1 §3). |
 
 ## 2. Matriz de licenças
@@ -96,12 +98,12 @@ Data da consulta de todas as linhas: **2026-12-22**. O WebFetch devolveu, em vá
 | EgoBlur Gen1 — rosto e placa | Apache 2.0 segundo README e card HF, sem distinguir geração | https://github.com/facebookresearch/EgoBlur e https://huggingface.co/projectaria/EgoBlur | VF parcial: README (cópia 2026-10-23) e card HF (cópia 2026-11-13) dizem que "o modelo" é Apache 2.0. A página do Project Aria só nomeia Gen2 e não informa tamanho do Gen1. | Idem | Condicional | Pendente | Confirmar que o acordo cobre também o Gen1. Preferir Gen2 (R1.1 §4). |
 | RF-DETR Nano — pesos de detecção | Apache 2.0 | https://roboflow.com/model-licenses/rf-detr | VF (cópia 2026-12-22); README coincide. | Avisos de licença. | Sim | Sim, em tese | Dados de pré-treino e seus termos: NV. |
 | RF-DETR Small — pesos de detecção | Apache 2.0 | Idem | VF | Idem | Sim | Sim, em tese | Idem |
-| RF-DETR Atto, Femto, Pico, XL, 2XL | Platform Model License 1.0 | Idem | VF | Uso comercial próprio exige plano ou add-on Roboflow. | Não | Não | Fora do escopo; listadas para evitar instalação acidental. |
+| RF-DETR Atto, Femto, Pico, XL, 2XL (detecção) | Platform Model License 1.0 | Idem | VF | Uso comercial próprio exige plano ou add-on Roboflow. | Não | Não | Fora do escopo; listadas para evitar instalação acidental. |
 | RT-DETR — pesos pré-treinados | Não declarada à parte | https://github.com/lyuwenyu/RT-DETR | NV: a página não fala em licença de pesos nem dos dados (COCO, Objects365). | Desconhecidas | Pendente | Pendente | Termos dos pesos e dos dados de pré-treino. |
 | YOLOX — pesos pré-treinados | Não declarada à parte | https://github.com/Megvii-BaseDetection/YOLOX | NV | Desconhecidas | Pendente | Pendente | Idem |
-| HF 1 — `best.pt`, `best.onnx`, `best.torchscript` (revisão `b001687`) | Apache-2.0 (tag e card) | https://huggingface.co/vinothvikas1987/pothole-detection-yolov8 | DA e DIV: a Ultralytics afirma AGPL-3.0 por padrão para modelos treinados com YOLO; o card relata treino em "RDD", cujas imagens o README dá como CC BY-SA 4.0. | Indefinidas até resolver a divergência. | Pendente jurídico e do integrador | Não | Cadeia Ultralytics + RDD. A listagem do HF avisa que um arquivo foi marcado como suspeito pelo scanner, sem dizer qual. Converter para ONNX não muda a licença (R1.1 §3.1). |
+| HF 1 — `best.pt`, `best.onnx`, `best.torchscript` (revisão `b001687`) | Apache-2.0 (tag e card) | https://huggingface.co/vinothvikas1987/pothole-detection-yolov8 | DA e DIV: a Ultralytics afirma AGPL-3.0 por padrão para modelos treinados com YOLO; o card relata treino em "RDD", cujas imagens o README dá como CC BY-SA 4.0. | Indefinidas até resolver a divergência. | Não: bloqueado até decisão de licença do Theo | Não | Cadeia Ultralytics + RDD. A listagem do HF avisa que um arquivo foi marcado como suspeito pelo scanner, sem dizer qual. Converter para ONNX não muda a licença (R1.1 §3.1). |
 | HF 1 — checkpoint de pré-treino | YOLOv8s pré-treinado em COCO (card) | Idem | DA; termos do checkpoint e do COCO: NV | Cadeia Ultralytics (nota B). | — | Não | — |
-| HF 2 — `runs/detect/*/weights/{best,last}.pt` (revisão `65f5820`) | MIT para código e pesos (card) | https://huggingface.co/nsr51324/Road_Damage_Object_Detection | DA e DIV pela mesma razão Ultralytics; licença do dataset desconhecida. | Indefinidas | Não, até identificar dataset e taxonomia | Não | Associação peso/run/métrica (ver inventário). |
+| HF 2 — `runs/detect/*/weights/{best,last}.pt` (revisão `65f5820`) | MIT para código e pesos (card) | https://huggingface.co/nsr51324/Road_Damage_Object_Detection | DA e DIV pela mesma razão Ultralytics; licença do dataset desconhecida. | Indefinidas | Não: bloqueado até decisão de licença do Theo; depois, identificar o dataset | Não | Associação peso/run/métrica (ver inventário). |
 | HF 2 — checkpoints `yolov8n.pt`, `yolov10n.pt`, `yolo11n.pt` (e `yolo26n.pt`, não usado segundo o card) | Pesos oficiais Ultralytics (card) | Idem e https://github.com/ultralytics/ultralytics | DA; o README da Ultralytics não traz termos específicos dos pesos. | Cadeia Ultralytics (nota B). | Não | Não | Checkpoints de terceiros redistribuídos em repositório alheio. |
 
 ### 2.4 Redatores alternativos ao EgoBlur
@@ -117,7 +119,7 @@ O R1.1 §4 exige comparar o EgoBlur com ao menos uma alternativa elegível. Nenh
 | OpenCV Zoo — YuNet (rosto) | — | https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet | NV: busca recusada (robots). | — | — | — | Consultar manualmente. |
 | Redator próprio de placas Mercosul | Nossa | — | Não existe | RF-DETR Nano ou Small ajustado em dados locais autorizados. | Após Gate 0 | Sim | Depende de coleta e rotulagem. |
 
-**Proposta do A3:** alternativa de bancada = `deface` (rostos) + detector próprio de placas em RF-DETR, comparada ao EgoBlur Gen2. O `understand-ai/anonymizer` fica como referência histórica, não como candidato. Decisão do integrador.
+**Candidata, não aprovada:** `deface` (rostos) + detector próprio de placas em RF-DETR, a comparar com o EgoBlur Gen2. O integrador a mantém como candidata. Faltam a licença do `centerface.onnx` e o detector de placas, que não existe. O `understand-ai/anonymizer` fica como referência histórica.
 
 ## 3. Protocolo de bancada do T04 (plano)
 
@@ -126,10 +128,10 @@ Nada desta seção foi executado. Execução depende do Gate 0 ou de autorizaç�
 ### 3.1 Conjunto congelado único
 
 - Um único conjunto de teste para todos os candidatos, formado por imagens **já anonimizadas** da câmera real do kit, com o mesmo perfil de câmera e a mesma resolução de entrada. Sem ele, não há comparação.
-- Manifesto imutável: `sample_id`, `sha256`, rota, dia, turno, perfil de câmera, split, classe, caixa verdadeira, `license_ref`. O digest do manifesto é registrado antes de qualquer execução (campo `data_manifest_digest` de `model_versions`).
+- Manifesto imutável: `sample_id`, `sha256`, rota, dia, turno, perfil de câmera, split, classe, caixa verdadeira, marcações de negativo difícil da imagem, `license_ref`. O digest do manifesto é registrado antes de qualquer execução (campo `data_manifest_digest` de `model_versions`).
 - Separação por **grupo de rota/corredor e dia**: nenhum grupo aparece em mais de um split; interseção de grupos e de imagens entre treino, validação e teste deve ser vazia e é verificada por asserção automática (R1 T04). Sugestão inicial 70/15/15 em grupos. Frames quase idênticos são deduplicados antes do split.
 - Uma rota e um dia de teste são reservados antes de qualquer otimização (R1.1 §3). O teste é lacrado: não serve para ajustar limiar, escolher modelo nem depurar.
-- Datasets públicos (RDD2022) e artefatos de card não entram no conjunto de teste; servem, no máximo, de pré-treino ou de baseline histórico.
+- Datasets públicos (RDD2022) e artefatos de card não entram no conjunto de teste; servem, no máximo, de pré-treino ou de baseline histórico. O baseline histórico está em [benchmarks/reference](../../../benchmarks/reference/README.md).
 - Limiar de confiança calibrado apenas na validação, congelado por candidato e registrado antes de abrir o teste.
 
 ### 3.2 Regra de pareamento
@@ -166,24 +168,31 @@ Fixture sintética, sem imagem: caixas verdadeiras e previsões construídas de 
 - Recall = 4 / (4 + 2) = 4/6 = **2/3** ≈ 0,6667.
 - Conferência cruzada: F1 = 2·TP / (2·TP + FP + FN) = 8 / 11 ≈ 0,7273, igual a 2 · 0,8 · (2/3) / (0,8 + 2/3).
 
-Casos complementares propostos para a mesma fixture: duas previsões sobre o mesmo alvo (a segunda é FP); IoU de 0,49 e de 0,50 (limite inclusivo); previsão de classe errada com IoU alto (FP e FN); imagem sem alvo e sem previsão (TN por imagem); classe sem previsões (precisão indefinida).
+Os casos complementares já existem como dados, sem teste automatizado:
+
+| Arquivo | Casos | TP | FP | FN | TN-imagem | Precisão | Recall |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [reference/contract-cases.json](../../../benchmarks/reference/contract-cases.json) | 10 | 3 | 5 | 4 | 1 | 3/8 | 3/7 |
+| [contract/threshold-cases.json](../../../benchmarks/contract/threshold-cases.json) | 8 | 4 | 3 | 3 | 1 | 4/7 | 4/7 |
+
+Eles cobrem previsão duplicada, IoU de 0,49, 0,50 e 0,51, score de 0,399 e 0,40, classe errada, ordem de pareamento e TN por imagem. Limiares inclusivos: score ≥ 0,4 e IoU ≥ 0,5. O 0,4 é parâmetro dos casos, não o limiar calibrado da §3.1. Nenhum dos dois arquivos é a fixture ouro TP = 4, FP = 1, FN = 2, que o T01 ou o T04 ainda precisa criar. Também falta caso com precisão indefinida (classe sem previsões) e AP50.
 
 ### 3.5 Candidatos e ordem
 
-A ordem segue o R1.1 §3.1 ("testar os dois candidatos elegíveis e uma alternativa licenciada") com a trava de licença da §2.
+Por decisão do integrador, a ordem antecipa o RF-DETR em relação ao R1.1 §3.1. Os modelos com YOLO da Ultralytics ficam bloqueados até decisão de licença do Theo.
 
 | Ordem | Candidato | Papel | Condição para entrar |
 |---|---|---|---|
-| 0 | Fixtures sintéticas | Teste de contrato do adaptador e da métrica | Nenhuma; pode ser preparado como especificação já no T00. |
-| 1 | HF 1, `best.onnx`, saída do índice 3 | Primeiro detector de buraco a medir (R1.1) em CPU e GPU | Aprovação de procedência e licença (Ultralytics e RDD) pelo integrador ou jurídico; verificação de hash e estrutura; carga sem o pacote `ultralytics`. Se não aprovado, é pulado e a bancada segue. |
-| 2 | HF 2, `yolov8_road-2` e `yolov10_road` | Opções leves | Só após identificar taxonomia, dataset e associação peso/run. Hoje bloqueado. |
-| 3 | RF-DETR Nano e RF-DETR Small | Alternativa licenciada do R1 | Não há pesos de dano viário: exige ajuste em dados autorizados. Depende da decisão sobre o RDD2022 ou do conjunto local. |
-| 4 | RT-DETR ou YOLOX | Comparador adicional do R1 | Após validar licença de pesos e de dados de pré-treino. |
+| 0 | Fixtures sintéticas | Teste de contrato do adaptador e da métrica | Nenhuma. 18 casos já existem (§3.4). |
+| 1 | RF-DETR Nano e RF-DETR Small | Primeiro detector de buraco a medir | Não há pesos de dano viário: exige ajuste em dados autorizados. Depende da decisão sobre o RDD2022 ou do conjunto local. |
+| 2 | RT-DETR ou YOLOX | Comparador adicional do R1 | Após validar licença de pesos e de dados de pré-treino. |
+| Bloqueado | HF 1, `best.onnx`, saída do índice 3 | Comparador com YOLO da Ultralytics | Decisão de licença do Theo; depois, procedência dos dados (RDD), verificação de hash e estrutura e carga sem o pacote `ultralytics`. |
+| Bloqueado | HF 2, `yolov8_road-2` e `yolov10_road` | Opções leves com YOLO da Ultralytics | Decisão de licença do Theo; depois, identificar o dataset e confirmar índices e associação peso/run nos metadados do peso. |
 | — | Descarte irregular | Detector e métricas à parte | Só com conjunto local autorizado. |
 
-Privacidade, na mesma bancada e antes dos detectores: EgoBlur Gen2 contra a alternativa da §2.4, nas imagens reais do kit, com auditoria manual de 500 imagens (gate amostral do R1, sem garantia de risco zero). A utilidade do detector é medida nas imagens já tratadas.
+Privacidade, na mesma bancada e antes dos detectores: EgoBlur Gen2 contra a candidata da §2.4, ainda não aprovada, nas imagens reais do kit, com auditoria manual de 500 imagens (gate amostral do R1, sem garantia de risco zero). A utilidade do detector é medida nas imagens já tratadas.
 
-Risco de cronograma: se os itens 1 e 2 ficarem inelegíveis, o primeiro número de bancada depende de treino próprio (item 3) e, portanto, de dados autorizados.
+Risco de cronograma: com os modelos Ultralytics bloqueados, o primeiro número de bancada depende de treino próprio (item 1) e, portanto, de dados autorizados.
 
 ### 3.6 Registro obrigatório por execução
 
@@ -191,19 +200,19 @@ Candidato e revisão; SHA-256 dos pesos; digest do manifesto; hash da configura�
 
 ## 4. O que não foi feito
 
-Sem download de pesos, datasets ou imagens. Sem execução de código de terceiros. Sem inferência, treino ou medição. Sem cópia de imagem, curva ou código externo para o repositório. Sem cálculo de SHA-256 próprio: os identificadores LFS citados no inventário são os publicados pelo Hugging Face.
+Sem download de pesos, datasets ou imagens. Sem execução de código de terceiros. Sem inferência, treino ou medição. O A3 não copiou imagem, curva ou código externo; os CSVs e gráficos hoje em `benchmarks/reference/` entraram depois, no commit b474da7. Sem cálculo de SHA-256 dos pesos: os identificadores LFS citados no inventário são os publicados pelo Hugging Face.
 
 ## 5. Perguntas abertas
 
 ### Dependem do integrador
 
-1. Auxiliares (§1.3): caixas próprias ou apenas marcação de negativo difícil por imagem?
-2. Os códigos internos (`buraco`, `descarte_irregular`) são coerentes com o `class_code` que o A2 vai congelar no T01?
+1. **Respondida.** Auxiliares (§1.3): só marcação de negativo difícil por imagem, sem caixa.
+2. **Respondida (ADR-0002, D-01).** `class_code` usa `buraco` e `descarte_irregular`.
 3. Confirmar manualmente, em navegador, a licença exibida no registro Figshare do RDD2022.
-4. Aceita a alternativa de redator proposta (`deface` + detector próprio de placas)? Ou indica outra?
+4. **Respondida em parte.** `deface` + detector próprio de placas fica como candidata, não aprovada. A escolha segue aberta.
 5. Autoriza, após o Gate 0, o cadastro com e-mail exigido para baixar o EgoBlur? Com qual e-mail?
 6. Hardware de referência da bancada (CPU, GPU) e orçamento de GPU.
-7. Mantém a ordem do R1.1 (HF 1 primeiro) mesmo com a trava Ultralytics, ou antecipa o RF-DETR?
+7. **Respondida.** Antecipa o RF-DETR. Modelos com YOLO da Ultralytics ficam bloqueados até decisão de licença do Theo.
 
 ### Dependem de parecer jurídico
 
