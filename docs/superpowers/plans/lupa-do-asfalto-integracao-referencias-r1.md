@@ -62,6 +62,33 @@ Reutilizar as entidades photos, detections, occurrences e model_versions do R1. 
 - Registrar no manifesto origem, data/versão, hash dos dados e pesos, licença aplicável, split e métricas por classe. Há divergência documental sobre RDD2022 entre [README do projeto](https://github.com/sekilab/RoadDamageDetector) (CC BY-SA 4.0) e [registro Figshare](https://figshare.com/articles/dataset/RDD2022_-_The_multi-national_Road_Damage_Dataset_released_through_CRDDC_2022/21431547) (CC BY 4.0). Confirmar licença e obrigações antes de baixar, redistribuir, treinar ou publicar derivados para o produto; usar fixtures próprias até essa confirmação. Código, datasets, pesos e mídia têm origem e licença próprias. O [README do EgoBlur](https://github.com/facebookresearch/EgoBlur#license) informa Apache-2.0 para o modelo; verificar o artefato escolhido e os termos efetivamente associados a ele.
 - Para dependências, registrar atribuição e licenças. A política desta fase é implementar nossos módulos a partir dos padrões observados, deixando importação direta de código para revisão individual. Imagens do ecossistema KartaView têm condições próprias; o produto não depende de contas, uploads públicos ou serviços da plataforma KartaView.
 
+### 3.1. Candidatos adicionais do Hugging Face
+
+Em 2026-12-22, foram consultados os cards, os metadados reais de arquivos e os CSVs de treinamento dos dois modelos. São candidatos à bancada T04. As métricas a seguir são reportadas pelos autores ou lidas de seus registros; nenhuma inferência foi executada pelo Lupa do Asfalto.
+
+| Modelo e revisão fixa | Evidência | Prioridade de avaliação |
+| --- | --- | --- |
+| [pothole-detection-yolov8](https://huggingface.co/vinothvikas1987/pothole-detection-yolov8/tree/b001687443175e43442f63bef4691c3546629def) | YOLOv8s e arquivos best.pt (67.138.753 bytes), best.onnx (44.752.195 bytes), best.torchscript (44.909.102 bytes). O YAML confirma 5 classes, Pothole no índice 3. O card relata mAP50 de 0,782, precisão 0,706 e recall 0,740 para buraco. | Comparar primeiro o ONNX em CPU e GPU após aprovação de procedência/licença; calibrar limiar do output de buraco em imagens locais. |
+| [Road_Damage_Object_Detection](https://huggingface.co/nsr51324/Road_Damage_Object_Detection/tree/65f582091e2e5d1e410fc2c450a5caffd6fc2122) | Card relata YOLOv8n, v10n e 11n em mesmo split de 7 classes, mAP50 de 0,3936, 0,3694 e 0,3344, respectivamente. Os arquivos reais têm múltiplas execuções e pesos de tamanhos diferentes. | Avaliar opções leves somente após identificar a taxonomia, o arquivo de pesos e o run que correspondem a cada modelo. |
+
+**Validação documental:** o [CSV do primeiro modelo](https://huggingface.co/vinothvikas1987/pothole-detection-yolov8/blob/b001687443175e43442f63bef4691c3546629def/assets/results.csv) contém 76 épocas e, na última, precisão global 0,66197, recall 0,58278, mAP50 0,62851 e mAP50-95 0,34463. São próximos dos números globais do card. O [data.yaml](https://huggingface.co/vinothvikas1987/pothole-detection-yolov8/blob/b001687443175e43442f63bef4691c3546629def/data.yaml) confirma o mapeamento 3 → pothole. A ficha informa limitações em chuva, noite e trincas finas. O recorte de dados utilizado não foi reproduzido.
+
+No segundo repositório a [pasta de runs](https://huggingface.co/nsr51324/Road_Damage_Object_Detection/tree/65f582091e2e5d1e410fc2c450a5caffd6fc2122/runs/detect) contém o seguinte:
+
+| Run | best.pt em bytes | Última época no CSV | mAP50 nessa época |
+| --- | ---: | ---: | ---: |
+| yolov8_road | 24.499.811 | 3 | 0,12502 |
+| yolov8_road-2 | 6.251.882 | 50 | 0,39309 |
+| yolov10_road | 5.756.474 | 50 | 0,36944 |
+| yolov11_road-2 | 5.471.386 | 27 | 0,32639 |
+
+O run explicitamente indicado para YOLOv8 no card é yolov8_road, mas o histórico de 50 épocas está em yolov8_road-2. A versão principal de YOLO11 não aparece com best.pt nos metadados consultados. O notebook mencionado no card não apareceu na lista de arquivos dessa revisão. Os CSVs da última época podem diferir das métricas do checkpoint selecionado. É obrigatório verificar associação entre modelo, peso, labels e resultado antes de atribuir as métricas a um arquivo específico. A origem do conjunto Roboflow e a taxonomia exata das sete classes ficaram pendentes.
+
+**Licenças e cadeia de fornecimento:** o primeiro card declara Apache-2.0 e o segundo MIT. Ambos empregam a família Ultralytics e checkpoints de origem externa. A [política de licenciamento publicada pela Ultralytics](https://www.ultralytics.com/license) apresenta AGPL-3.0 e licença Enterprise para implantação proprietária. Antes de usar em produto privado, confirmar os direitos do runtime, pré-treino, pesos ajustados, datasets e forma de distribuição. A conversão ONNX não resolve sozinha as obrigações do modelo original. Manter também a avaliação de alternativas com licença adequada do R1. Não executar scripts, notebooks ou ambientes virtuais dos repositórios. Carregar pesos permitidos em ambiente isolado com dependências fixadas; checkpoints PyTorch e TorchScript de terceiros devem ser tratados como artefatos potencialmente executáveis. Preferir formato de inferência verificado, validar hashes e estrutura e impor limites de recursos. Nenhum peso foi baixado nesta revisão.
+
+**Protocolo para seleção:** testar os dois candidatos elegíveis e uma alternativa licenciada com o mesmo conjunto independente de imagens tratadas, resolução, política de threshold e hardware de referência. Informar latência p50/p95, memória, precisão/recall de buracos em imagens e por ocorrência, falsos positivos/km e custo/km. Separar mAP, precisão e recall de box dos indicadores de ocorrência na rua. O melhor resultado do card não determina o melhor detector local. A bancada deve escolher um candidato por critérios do R1 e documentar os motivos; nenhuma implantação comercial antes das verificações de licença e privacidade.
+
+
 ## 4. Prova de captura e privacidade
 
 **Captura:** iniciar e encerrar turno com a interface do app; câmera e GNSS no serviço foreground previsto no R1, sem interação do motorista ao dirigir. Vincular fix temporalmente à captura, validar idade/precisão do fix, salvar arquivo atomicamente e manter fila durável até ACK. Persistir contadores de rejeição por tempo, precisão, qualidade, espaço e velocidade. Recuperar após queda, desligamento, timeout pós-gravação e rede intermitente. Configurar teto de disco e alerta.
