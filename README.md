@@ -8,6 +8,8 @@ Plataforma de zeladoria urbana que transforma imagens georreferenciadas de rotas
 - [Integração das referências R1.1](docs/superpowers/plans/lupa-do-asfalto-integracao-referencias-r1.md) — RoadDamageDetector, Road-infrastructure-detection, KartaView, EgoBlur e dois modelos Hugging Face, decisões de integração e bancada.
 - [Handoff dos agentes R1](docs/superpowers/plans/lupa-do-asfalto-handoff-r1.md) — checkpoint e prompts para começar a engenharia.
 
+- [Base de avaliação R1.2](benchmarks/reference/README.md) — métricas originais, gráficos, pares visuais e fixtures sintéticas para T01/T04.
+
 ## Estado atual
 
 Planejamento de engenharia consolidado. Desenvolvimento do aplicativo, da API, dos modelos e do painel ainda em fase de planejamento. O R1 descreve as etapas de validação e os critérios de aceite.
