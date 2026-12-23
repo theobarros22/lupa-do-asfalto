@@ -1,0 +1,18 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+graphify-out/
+node_modules/
+# Nunca versionar: mídia de rua, pesos e chaves
+*.pt
+*.onnx
+*.safetensors
+*.torchscript
+*.pem
+*.key
+*.jks
+/data/

@@ -4,7 +4,7 @@
 - **Agente:** A5 — UI/UX
 - **Status:** PROPOSTA, não congelada (Gate 0 pendente)
 - **Data:** 2026-12-22, segunda revisão
-- **Contrato usado:** `a2-openapi-v1-proposta.yaml`, versão 1.0.0-proposta.2 (commit base 03c2801)
+- **Contrato usado:** `docs/protocols/openapi.yaml`, versão 1.0.0-proposta.2 (commit base 03c2801)
 
 Especificação apenas: nenhum código de produto. Em conflito, vale o [ADR-0002](../../adr/ADR-0002-decisoes-de-contrato-para-t01.md), com as seções finais acima das primeiras; depois o YAML do A2; depois o R1. "ADR" e "A2" abaixo citam esses documentos, "[P]" marca proposta ainda não decidida e "a decidir" marca o que nenhum deles define. O painel mostra sugestões e evidências; toda mudança de estado é ação de uma pessoa. A interface nunca recebe nem exibe a foto original, só a tratada.
 

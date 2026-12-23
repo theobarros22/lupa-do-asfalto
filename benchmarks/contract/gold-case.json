@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "source": "synthetic Lupa do Asfalto gold case (R1 T04, A3 protocol 3.4)",
+  "iou_threshold": 0.5,
+  "confidence_threshold": 0.4,
+  "images": [
+    {"ground_truth": [{"class": "buraco", "box": [0, 0, 100, 100]}, {"class": "buraco", "box": [200, 0, 300, 100]}, {"class": "buraco", "box": [400, 0, 500, 100]}],
+     "predictions": [{"class": "buraco", "box": [0, 0, 100, 90], "score": 0.9}, {"class": "buraco", "box": [200, 10, 300, 100], "score": 0.8}]},
+    {"ground_truth": [{"class": "buraco", "box": [0, 0, 50, 50]}, {"class": "buraco", "box": [100, 100, 150, 150]}, {"class": "buraco", "box": [300, 300, 340, 340]}],
+     "predictions": [{"class": "buraco", "box": [0, 0, 50, 45], "score": 0.7}, {"class": "buraco", "box": [100, 100, 150, 150], "score": 0.6}, {"class": "buraco", "box": [500, 500, 550, 550], "score": 0.5}]}
+  ],
+  "expected": {"tp": 4, "fp": 1, "fn": 2, "image_tn": 0, "precision": "4/5", "recall": "2/3", "f1": "8/11"}
+}

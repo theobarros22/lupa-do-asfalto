@@ -163,3 +163,16 @@ Resultado da reanálise cruzada final. **Em conflito entre seções, vale a de n
 | G-05 | Usuário sem segundo fator recebe 403 com `mfa_required`. |
 | G-06 | Pendência com várias detecções é decidida por detecção, não em bloco, para não unir buracos distintos. Detalhar no T05. |
 | G-07 | Na v1, `atribuir` aponta para a secretaria. Responsável individual fica fora até existir rota que liste pessoas. |
+
+## 11. Decisões tomadas na implementação do T01
+
+| ID | Decisão |
+| --- | --- |
+| H-01 | Papéis, extensão PostGIS e logins são criados por `lupa.bootstrap`, com administrador, uma vez por banco. Saem da migration 0001: papéis são globais no servidor e a extensão exige superusuário, que `lupa_migrator` não é. |
+| H-02 | A autorização usa uma transação curta e devolve a conexão antes de a rota começar; a rota abre a sua. Com uma transação só, 80 acessos simultâneos travavam a API de todos os municípios. Uma revogação entre as duas vale na requisição seguinte. |
+| H-03 | Privilégios e políticas ficam em `api/tests/access_matrix.txt`, gerado do banco. Qualquer mudança aparece no diff da revisão. Vale sobre a matriz do documento do A2. |
+| H-04 | Foto em `failed` não volta: política restritiva impede sanitizador e detector de alterá-la. |
+| H-05 | O storage privado passa do T01 para o T03, onde é usado pela primeira vez. O R1 pedia storage local no T01. O caso ISO-STO-04 vai junto. |
+| H-06 | JSON ilegível responde 422 antes de conferir a credencial, porque o framework lê o corpo primeiro. Não revela nada sobre objetos. |
+| H-07 | `route_id` não foi criado, por não haver tabela de rotas. |
+| H-08 | Tolerância de relógio de 10 s nos tokens. Token de aparelho vale 15 min por padrão, configurável até 1 h; o valor final sai do T02. |

@@ -1,0 +1,8 @@
+# O GitHub Pages publica esta pasta na internet, mesmo com o repositório privado.
+# Só interactive/ e assets/ são públicos. Pasta interna nova precisa entrar nesta lista.
+exclude:
+  - adr
+  - checkpoints
+  - protocols
+  - reports
+  - superpowers

@@ -31,7 +31,7 @@ O T01 não foi iniciado.
 | Agente | Documento em `docs/protocols/t00/` | Situação |
 | --- | --- | --- |
 | A1 Android | `a1-kit-e-matriz-de-ensaio.md` | Corrigido |
-| A2 API e dados | `a2-openapi-v1-proposta.yaml` (1.0.0-proposta.2, 22 rotas, 11 ações) e `a2-schema-e-migrations-proposta.md` | Corrigido |
+| A2 API e dados | `docs/protocols/openapi.yaml` (1.0.0-proposta.2, 22 rotas, 11 ações) e `a2-schema-e-migrations-proposta.md` | Corrigido |
 | A3 Visão computacional | `a3-taxonomia-licencas-benchmark.md` e inventário em `docs/reports/t00/` | Revisado e corrigido |
 | A4 Geodados | `a4-casos-geoespaciais-e-prioridade.md` | Corrigido |
 | A5 Painel | `a5-wireframes-e-mocks.md` | Corrigido |

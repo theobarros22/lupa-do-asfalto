@@ -1,0 +1,11 @@
+line-length = 120
+src = ["api", "."]
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+
+[lint.isort]
+known-first-party = ["lupa", "migrations", "pipeline"]
+
+[lint.per-file-ignores]
+"**/tests/*" = ["S"]

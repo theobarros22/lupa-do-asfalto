@@ -1,0 +1,42 @@
+name: ci
+on:
+  push:
+    branches: [main, "t[0-9]*/**"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: ci-descartavel
+        ports: ["127.0.0.1:5433:5432"]
+        options: --health-cmd "pg_isready -U postgres -h 127.0.0.1" --health-interval 5s --health-retries 20
+    env:
+      UV_PROJECT: api
+      LUPA_TEST_ADMIN_URL: postgresql+psycopg://postgres:ci-descartavel@127.0.0.1:5433/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Segredos no histórico
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner .
+      - run: pipx install uv==0.11.32
+      - run: uv sync --locked
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync pytest
+      - name: Vulnerabilidades conhecidas nas dependências
+        run: |
+          uv export --locked --no-emit-project --format requirements-txt -o /tmp/requirements.txt
+          uv run --no-sync pip-audit --require-hashes --disable-pip -r /tmp/requirements.txt
