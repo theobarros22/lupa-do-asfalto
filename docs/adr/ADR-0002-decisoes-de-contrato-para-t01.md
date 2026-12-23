@@ -113,3 +113,29 @@ Registradas em 2026-12-22. Prevalecem sobre as seções 1 a 5. Os defeitos E-01 
 - A política por variável de sessão não protege contra injeção de SQL nem contra worker comprometido. Consultas parametrizadas são obrigatórias, e o risco residual fica na matriz do A6 como crítico.
 - Atrasar a fila por mais de 24 h destrói evidência de todos os municípios.
 - O índice de um vínculo por usuário impede dois papéis para a mesma pessoa. A mensagem de erro é genérica, para não revelar vínculo em outro município.
+
+## 8. Fechamento da segunda crítica
+
+Última rodada do T00. O que aparecer depois vira pendência do T01, para ser resolvido com código e teste, não com mais texto.
+
+| ID | Problema | Decisão |
+| --- | --- | --- |
+| F-01 | Resolver poderia reabrir código usado. | A política exige `used_at` nulo antes e preenchido depois. |
+| F-02 | `lupa_queue` só altera colunas de lease. | Pode também alterar `state`, `attempts`, `next_run_at` e `error_code`. A conclusão do `sanitize` cria o job `detect` na mesma transação. `delete_raw` e `reconcile` são do `lupa_janitor`. |
+| F-03 | No PostgreSQL 16, quem cria um papel sem ser superusuário vira membro dele com `ADMIN`. | Exceção escrita: só `lupa_migrator` pode constar como membro, sem herdar (`INHERIT FALSE, SET FALSE`). O teste aceita só esse caso. |
+| F-04 | O detector não podia atualizar a pendência aberta. | Recebe `UPDATE` só em `review_items.last_seen_at` e `detection_count`. |
+| F-05 | Faltava a chave de unicidade da pendência, e uma detecção nova poderia sumir dentro dela. | `review_items` recebe `occurrence_id` opcional. Índice único parcial por município, ocorrência e tipo, com pendência aberta. Com várias candidatas, `occurrence_id` é nulo e não há unificação. Cada detecção adicional fica em `review_item_detections`. |
+| F-06 | O detector poderia sobrescrever ponto corrigido por pessoa. | Com `position_method = manual`, `estimate_point` e `uncertainty_m` não são alterados por processo automático. O detector lê de `occurrence_events` só tipo, versão e data. |
+| F-07 | Estado `failed` da foto era ambíguo. | `failed` é terminal e sempre traz `error_code`. Na v1: `raw_expired`, `sanitize_error`, `detect_error`. |
+| F-08 | `lupa_janitor` vigiava a si mesmo. | O alerta sai de um monitor externo, que cobra um sinal de vida do janitor. |
+| F-09 | Baixa qualidade sem candidata. | Nova ocorrência em `candidate`, com flag. |
+| F-10 | Idade de ocorrência reaberta que recebe `pedir_retorno`. | Conta desde a última reabertura; sem reabertura, desde `first_seen_at`. |
+| F-11 | Tipo da pendência de reparo contestado. | `verificacao`. |
+| F-12 | `sem_fix` contra `fix_velho`. | `sem_fix`: nenhum fix válido desde o início do turno. `fix_velho`: há fix, com mais de 2 s. |
+
+**Pendências que passam ao T01 ou depois**
+
+- Conjunto de originais para a bancada de anonimização: prazo, acesso, criptografia e descarte. Bloqueia a coleta, não o T01.
+- Ordem de preservação legal não tem função na v1 e, portanto, não pode ser cumprida. Tem de ser resolvida antes de qualquer piloto.
+- Início da contagem dos 7 dias do spool e aparelho revogado sem rede (T02).
+- Captura em curva, via e sentido, janela temporal, deslocamento de entulho e método do P90 (T05).

@@ -4,7 +4,8 @@
 - **Agente:** A6 — Segurança/QA/Infra
 - **Status:** PROPOSTA, não congelada (Gate 0 pendente)
 - **Data:** 2026-12-22
-- **Commit base:** bad80f6; revisão R2 sobre e9dce5d
+- **Commit base:** bad80f6; revisão R2 sobre e9dce5d; revisão R3 sobre e48d0c5
+- **Revisão R3:** testes ajustados à seção 7 do ADR-0002 (E-01 a E-08)
 - **Revisão R2:** catálogo único de isolamento e correção de A6-1, A6-2, A6-3 e A6-5, conforme o [ADR-0002](../../adr/ADR-0002-decisoes-de-contrato-para-t01.md), que prevalece sobre este documento
 
 Fontes: [plano R1](../../superpowers/plans/lupa-do-asfalto-r1.md), [complemento R1.1](../../superpowers/plans/lupa-do-asfalto-integracao-referencias-r1.md) e [handoff](../../superpowers/plans/lupa-do-asfalto-handoff-r1.md). Ameaças, lacunas (`L-*`) e riscos residuais do ADR (`RR-*`) estão em [a6-matriz-de-ameacas.md](a6-matriz-de-ameacas.md).
@@ -61,7 +62,7 @@ Ordem de avaliação proposta pelo A6, a fixar no T01: credencial (401), tipo de
 | ISO-DB-03 | Inserir filho de A apontando para pai de B: foto → turno, detecção → foto, observação → ocorrência, vínculo de foto → ocorrência, candidata de revisão → ocorrência | Violação da FK composta (tenant_id, id) | T01 (foto); T04 a T06 (demais) |
 | ISO-DB-04 | Cada papel de aplicação sem contexto de tenant, e com contexto vazio | Zero linhas em toda tabela de domínio | T01 |
 | ISO-DB-05 | Mesma conexão do pool atende A e, em seguida, B; repetir após COMMIT, ROLLBACK e erro | O contexto de A não sobrevive à transação; B não vê A | T01 |
-| ISO-DB-06 | Inspeção do catálogo: papéis de aplicação, `lupa_queue` e `lupa_resolver` | Nenhum é superusuário, tem BYPASSRLS ou é dono de tabela. Os dois últimos são NOLOGIN | T01 |
+| ISO-DB-06 | Inspeção do catálogo: papéis de aplicação, `lupa_queue`, `lupa_resolver` e `lupa_janitor` | Nenhum é superusuário, tem BYPASSRLS ou é dono de tabela. `lupa_queue` e `lupa_resolver` são NOLOGIN | T01 |
 | ISO-DB-07 | Detecções de A e de B na mesma coordenada entram na associação | Duas ocorrências, uma por tenant; nenhuma união cruzada (R1 §9) | T05 |
 | ISO-DB-08 | Usuário de A consulta municipalities e model_versions | municipalities: só a linha de A (a política compara `id`, pois não há tenant_id). model_versions: só leitura para os workers, sem exposição pela API. Política proposta pelo A6; o ADR não a fixa (L-02) | T01/T04 |
 | ISO-DB-09 | Consultas com join (ocorrência ↔ observação ↔ detecção ↔ foto) e busca, no contexto de A | Nada de B em nenhuma junção (R1 §5) | T06 |
@@ -70,14 +71,16 @@ Ordem de avaliação proposta pelo A6, a fixar no T01: credencial (401), tipo de
 | ISO-DB-12 | Migrations sobem do zero, descem e sobem de novo | Políticas, FORCE, grants, donos, membros de papéis e configuração das funções idênticos ao final | T01 |
 | ISO-DB-13 | Inventário das funções SECURITY DEFINER | Conjunto igual a uma lista fechada; dono só `lupa_queue` ou `lupa_resolver`; função nova fora da lista reprova | T01 |
 | ISO-DB-14 | `search_path` fixo: inspecionar cada função SECURITY DEFINER e atacá-la criando, na sessão do chamador, tabela temporária e função homônimas às que ela usa | Todas têm `search_path` próprio, só com schemas em que papel de aplicação não cria objetos, e `pg_temp` por último; o resultado não muda com o ataque | T01 |
-| ISO-DB-15 | EXECUTE: papel sem concessão chama cada função; inspecionar o ACL; criar função nova pela migration | Negado; PUBLIC não tem EXECUTE em nenhuma; `claim_job` só para os workers e resolução só para `lupa_api`. Criação e revogação na mesma transação | T01/T03 |
-| ISO-DB-16 | Dentro dos limites de `lupa_queue`: ler photos, inserir ou apagar job, mudar tenant_id, job_type ou target_id | Tudo negado. `lupa_queue` só lê jobs e altera as colunas de lease | T03 |
-| ISO-DB-17 | Membros de `lupa_queue` e `lupa_resolver` | Nenhum papel de login é membro, direto ou indireto. O papel de migration, se precisar de SET ROLE para transferir a posse, não herda privilégios nem políticas (RR-03) | T01 |
+| ISO-DB-15 | EXECUTE: cada papel chama cada função; inspecionar o ACL; criar função nova pela migration | PUBLIC não tem EXECUTE em nenhuma. `claim_sanitize_job` e a conclusão correspondente: só o sanitizador. `claim_detect_job` e a sua conclusão: só o detector. Resolução: só `lupa_api`. `lupa_janitor`: nenhuma delas. Criação e revogação na mesma transação | T01/T03 |
+| ISO-DB-16 | Limites de `lupa_queue`: ler photos, apagar job, mudar tenant_id, job_type ou target_id; worker faz INSERT, UPDATE ou DELETE direto em `jobs` | Tudo negado. A lista exata de colunas, que inclui estado e erro na conclusão, e o direito de criar o job seguinte dependem de RR-17 | T03 |
+| ISO-DB-17 | Membros de `lupa_queue` e `lupa_resolver`, diretos e indiretos, depois de todas as migrations | Nenhum papel de aplicação, de login ou `lupa_janitor`. Única exceção a aprovar: o papel de migration, só com ADMIN, sem INHERIT e sem SET ao final (RR-19). Qualquer outro membro reprova | T01 |
 | ISO-DB-18 | Resolver: identidade válida, inexistente, inativa, revogada, nula e com curinga | No máximo uma linha, só com os campos necessários; nas inválidas não há contexto e a transação não lê nada. Não existe chamada que liste vínculos ou dispositivos | T01 |
-| ISO-DB-19 | Limites de `lupa_resolver`: ler tabela fora de devices, memberships e códigos de cadastro; escrever fora do consumo do código | Negado | T01/T03 |
+| ISO-DB-19 | Limites de `lupa_resolver`: ler tabela fora de devices, memberships e códigos de cadastro; alterar coluna diferente de `used_at`; devolver `used_at` a nulo; mudar código já usado | Negado ou zero linhas | T01/T03 |
 | ISO-DB-20 | Segundo vínculo ativo do mesmo usuário, em B e em A, inclusive por duas transações simultâneas | Só um fica ativo. Vínculo inativo não conta; desativar e ativar outro funciona. O erro mostrado ao gestor de B não revela que o vínculo existente é de A (RR-05) | T01 |
-| ISO-DB-21 | N transações simultâneas consomem o mesmo código de cadastro; repetir com falha provocada depois do consumo e com código vencido | Exatamente um dispositivo. Com falha, nem dispositivo nem código gasto. Vencido: nenhum. A política do papel precisa permitir o UPDATE (RR-01) | T03 |
-| ISO-DB-22 | Detector altera colunas de photos e de occurrences, e insere evento | Em photos, só processing_state e error_code; nunca redacted_*, privacy_* ou raw_*. Em occurrences, só as colunas da associação listadas na matriz de privilégios; nunca chega a verified_closed. Evento com actor_user_id preenchido é recusado (RR-13) | T04/T05 |
+| ISO-DB-21 | N transações simultâneas consomem o mesmo código de cadastro; repetir com falha provocada depois do consumo e com código vencido | Exatamente um dispositivo, no município do código. As demais chamadas falham de forma explícita, nunca em silêncio (E-01). Com falha, nem dispositivo nem código gasto. Vencido: nenhum | T03 |
+| ISO-DB-22 | Detector tenta alterar cada coluna de photos e de occurrences, uma a uma, e insere ocorrência e evento | Em photos, só processing_state e error_code. Em occurrences, só estimate_point, uncertainty_m, position_method, last_seen_at, version e as colunas de prioridade; status, department_id, assigned_to e type negados (E-06). Ocorrência nova só nasce `candidate`, sem secretaria nem responsável. Evento com actor_user_id é recusado. Coluna nova na tabela nasce negada | T05 |
+| ISO-DB-23 | Limites de `lupa_janitor` no banco: ler e alterar fotos vencidas e não vencidas, de A e de B; ler detections, occurrences, memberships e devices | Alcança só fotos com original ainda não removido, dos dois municípios, e só as colunas da exclusão e do alerta. Marca expiração só em foto vencida. Demais tabelas e colunas: negado | T03 |
+| ISO-DB-24 | Detector em review_items, review_candidates, occurrence_photo_links e occurrence_events | INSERT permitido só no tenant do job. Leitura de eventos sem `reason` e sem actor_user_id. Segunda passagem sobre a mesma ocorrência atualiza a pendência aberta em vez de criar outra, inclusive com dois detectores simultâneos (E-15). Depende de RR-20 | T05 |
 
 ### 1.3. Storage
 
@@ -90,24 +93,27 @@ Ordem de avaliação proposta pelo A6, a fixar no T01: credencial (401), tipo de
 | ISO-STO-05 | Inspeção das chaves de objeto geradas na suíte | Prefixo do tenant correto; parte aleatória; sem coordenada, nome, placa ou sequência previsível | T03 |
 | ISO-STO-06 | Sanitizador processando foto de A | Grava só sob o prefixo de A no bucket tratado | T04 |
 | ISO-STO-07 | Original apagado em 24 h mesmo com falha. Relógio controlado; casos: anonimização concluída, privacy_failed, tentativas esgotadas, job preso em lease, foto nunca reivindicada | Em todos, passadas 24 h de `created_at` no servidor, não há bytes do original, inclusive versão antiga. `raw_deleted_at` preenchido. Sem anonimização aprovada: `failed` com `raw_expired`, sem redacted_key e sem URL | T03/T04 |
-| ISO-STO-08 | Repetir ISO-STO-07 com sanitizador e fila parados durante todo o prazo | O original é apagado assim mesmo, por caminho que não depende do worker. O ADR não define esse caminho (RR-06) | T03/T08 |
+| ISO-STO-08 | Repetir ISO-STO-07 com sanitizador, detector e fila parados durante todo o prazo | `lupa_janitor` apaga o original e registra a expiração assim mesmo (E-04) | T03/T08 |
 | ISO-STO-09 | Corrida: sanitizador termina depois da expiração; exclusão executada duas vezes; exclusão falha e é repetida | A foto não volta de `failed` para aprovada; tratado órfão é removido; exclusão idempotente; `raw_deleted_at` só depois da remoção confirmada | T04 |
-| ISO-STO-10 | Original com 12 h sem exclusão, com o worker parado | Alerta operacional emitido, sem chave de objeto e com tenant pseudonimizado | T08 |
+| ISO-STO-10 | Original com 12 h sem exclusão, com os workers parados; repetir com o próprio `lupa_janitor` parado | Nos dois casos há alerta, sem chave de objeto e com tenant pseudonimizado. No segundo, o alerta vem de um monitor externo ao processo, que falta definir (RR-18) | T08 |
+| ISO-STO-11 | Credencial de `lupa_janitor` tenta ler, copiar, assinar URL e gravar na quarentena, e ler ou apagar no bucket tratado | Tudo negado; só apaga na quarentena | T03/T08 |
+| ISO-STO-12 | `lupa_janitor` recebe foto não vencida, foto em anonimização e relógio adiantado | Não vencida não é apagada; o vencimento usa o relógio do banco, não o do processo. Apagada durante a anonimização: a conclusão tardia é recusada (ver ISO-STO-09) | T03/T04 |
 
 ### 1.4. Jobs
 
 | ID | Cenário | Resultado esperado | T |
 |---|---|---|---|
 | ISO-JOB-01 | Worker consome fila com jobs de A e de B intercalados | Cada saída (redacted_key, detecção, ocorrência) fica no tenant de origem | T03/T04 |
-| ISO-JOB-02 | complete_job e fail_job com lease_token de outro job, de tentativa antiga ou de outro tenant | Rejeitado; estado do job alvo inalterado | T03 |
+| ISO-JOB-02 | Conclusão de sanitize e de detect com lease_token de outro job, de tentativa antiga, vencido, nulo ou de outro tenant | Rejeitado de forma explícita; estado do job alvo inalterado. A função enxerga todos os municípios, portanto confere também tenant e tipo | T03 |
 | ISO-JOB-03 | Mesmo target_id e input_version em A e em B | Dois jobs independentes (unicidade inclui tenant_id) | T03 |
 | ISO-JOB-04 | Reconciliação de órfãos e expiração executadas para A | Nenhum objeto ou linha de B removido | T03 |
 | ISO-JOB-05 | Foto de A falha em privacy_failed | Fila de B segue; error_code do job não contém dado de B nem de A | T04 |
-| ISO-JOB-06 | `claim_job` via `lupa_queue`, com jobs de A e B e dos dois tipos de worker; detector pede tipo do sanitizador | Cada worker recebe jobs dos dois municípios, só dos tipos do seu papel. O papel do chamador não pode sair de `current_user`, que dentro da função é o dono (RR-02) | T03 |
+| ISO-JOB-06 | `claim_sanitize_job` e `claim_detect_job` com jobs de A e B e dos dois tipos na fila | Cada função entrega jobs dos dois municípios, só do seu tipo; o tipo não é argumento (E-02). Detector chamando a do sanitizador, e o inverso: negado por EXECUTE | T03 |
 | ISO-JOB-07 | Worker sem contexto lê `jobs` direto; depois do claim, define o contexto e lê todas as tabelas permitidas | Antes: zero linhas. Depois: só o tenant devolvido pelo claim | T03 |
-| ISO-JOB-08 | Detector tenta concluir, falhar ou alterar job `sanitize` ou `delete_raw` do mesmo tenant | Negado. O RLS por tenant não cobre este caso; exige política ou função por tipo (RR-13) | T03/T04 |
-| ISO-JOB-09 | Vários workers chamam `claim_job` ao mesmo tempo; um lease vence | Nenhum job é entregue duas vezes; o vencido volta com token novo e o antigo deixa de valer | T03 |
+| ISO-JOB-08 | Detector tenta concluir, falhar ou alterar job `sanitize` ou `delete_raw` do mesmo tenant, por função e por UPDATE direto, conhecendo o lease_token | Negado nos dois caminhos | T03/T04 |
+| ISO-JOB-09 | Vários workers chamam a mesma função de claim ao mesmo tempo; um lease vence | Nenhum job é entregue duas vezes; o vencido volta com token novo e o antigo deixa de valer | T03 |
 | ISO-JOB-10 | A enche a fila; B envia poucas fotos | As fotos de B são anonimizadas antes de 24 h. Depende de cota ou justiça entre municípios (L-21, RR-07) | T03/T08 |
+| ISO-JOB-11 | Conclusão de sanitize com sucesso, com falha repetível e com falha final; queda entre gravar a foto e concluir o job | Job seguinte criado uma única vez, no mesmo tenant; nunca há foto aprovada sem job `detect` nem job `detect` para foto não aprovada. Quem cria o job depende de RR-17 | T03/T04 |
 
 ### 1.5. Rede dos workers
 
