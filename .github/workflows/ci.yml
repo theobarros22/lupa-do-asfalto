@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, "t[0-9]*/**"]
   pull_request:
 permissions:
   contents: read

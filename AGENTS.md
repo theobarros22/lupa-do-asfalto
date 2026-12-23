@@ -6,6 +6,7 @@ Leia antes de mexer: `docs/adr/`, o checkpoint mais recente em `docs/checkpoints
 
 - O Gate 0 (aprovação comercial) está **pendente**. A autorização vigente do Theo é para prova técnica só com dados sintéticos: sem imagem de rua, peso de terceiros ou deploy.
 - Nunca versione imagem de rua, peso de modelo, credencial, dado pessoal ou log real.
+- `docs/` é publicada na internet pelo GitHub Pages. Só `interactive/` e `assets/` podem aparecer; as demais pastas ficam em `exclude`, no `docs/_config.yml`.
 - Não apresente meta, ensaio ou caso sintético como resultado do produto.
 - Modelos da família Ultralytics estão bloqueados até decisão de licença.
 

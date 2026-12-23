@@ -3,6 +3,8 @@
 import subprocess
 from pathlib import Path, PurePosixPath
 
+import yaml
+
 ROOT = Path(__file__).parents[2]
 FORBIDDEN = {
     ".pt",
@@ -29,3 +31,10 @@ def test_no_weights_keys_or_street_media():
         assert f.name == ".env.example" or not f.name.startswith(".env"), f
         # Material de divulgação fica em docs/assets; qualquer outra foto ou vídeo é suspeita.
         assert f.suffix.lower() not in PHOTO or f.is_relative_to("docs/assets"), f
+
+
+def test_internal_docs_are_not_published():
+    """O GitHub Pages serve docs/ em público: pasta nova precisa ser liberada aqui ou excluída lá."""
+    config = yaml.safe_load((ROOT / "docs/_config.yml").read_text(encoding="utf-8"))
+    entries = {p.name for p in (ROOT / "docs").iterdir()} - {"_config.yml"}
+    assert entries - set(config["exclude"]) == {"assets", "interactive"}
