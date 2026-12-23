@@ -1,0 +1,28 @@
+[project]
+name = "lupa-api"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.168,<0.169",
+  "pydantic>=2.14,<3",
+  "pydantic-settings>=2.16,<3",
+  "sqlalchemy>=2.1,<2.2",
+  "alembic>=1.20,<2",
+  "psycopg[binary]>=3.3,<4",
+  "pyjwt[crypto]>=2.15,<3",
+  "uvicorn>=0.58,<0.59",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=9.2,<10",
+  "httpx2>=2.18,<3",
+  "ruff>=0.17,<0.18",
+  "pip-audit>=2.10,<3",
+  "openapi-spec-validator>=0.9,<0.10",
+  "pyyaml>=6,<7",
+  "rfc3339-validator>=0.1,<0.2",
+]
+
+[tool.uv]
+package = false

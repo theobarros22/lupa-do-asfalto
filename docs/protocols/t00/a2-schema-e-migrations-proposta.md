@@ -7,7 +7,7 @@
 - **Data:** 2026-12-22
 - **Commit base:** e9dce5d (a versão anterior partiu de bad80f6)
 
-Este documento é especificação. Não contém migration executável nem código de produto. Acompanha `a2-openapi-v1-proposta.yaml`. O que vem do R1 está citado pela seção; o que é sugestão do A2 está marcado **[P]**. O congelamento é do integrador, no T01.
+Este documento é especificação. Não contém migration executável nem código de produto. Acompanha `docs/protocols/openapi.yaml`. O que vem do R1 está citado pela seção; o que é sugestão do A2 está marcado **[P]**. O congelamento é do integrador, no T01.
 
 O ADR-0002 prevalece sobre este documento; dentro dele, a §8 prevalece sobre a §7, e a §7 sobre as demais. "ADR D-xx", "E-xx" e "F-xx" são decisões do ADR; "D-xx" sem prefixo é a numeração própria da §9. Todo limite numérico sem fonte citada é proposta.
 

@@ -1,18 +1,15 @@
-# Lupa do Asfalto — OpenAPI v1 (PROPOSTA, NÃO CONGELADA)
+# Lupa do Asfalto — OpenAPI v1
 #
-# Tarefa: T00 (preparação de T01/T03/T06). Agente: A2 — API/Dados.
-# Status: PROPOSTA. Gate 0 pendente. O congelamento do contrato só ocorre no T01, pelo integrador.
-# Data: 2026-12-22. Commit base: e9dce5d. Versão anterior: 1.0.0-proposta.1 (base bad80f6).
-# Fonte normativa: docs/adr/ADR-0002-decisoes-de-contrato-para-t01.md, que prevalece (§8 sobre
-# §7, e §7 sobre as demais), e
-# docs/superpowers/plans/lupa-do-asfalto-r1.md §2, §3 e §5 no que o ADR não altera.
+# Fonte única do contrato HTTP. Congelado em parte no T01 (ADR-0002 §10, G-03):
+# - x-estado: congelado   -> só muda com ADR e nova versão.
+# - x-estado: provisorio  -> pode mudar até a tarefa indicada em x-tarefa.
+# x-tarefa diz em qual tarefa a rota é implementada. O digest fica em openapi.sha256.
 #
-# Convenções deste rascunho:
-# - "ADR D-xx", "E-xx" e "F-xx" citam o ADR-0002. "[PROPOSTA A2]" marca o que nem o R1 nem o ADR definem; todo limite
-#   numérico sem fonte citada é proposta. Os pontos abertos estão em
-#   a2-schema-e-migrations-proposta.md §9.
-# - O cliente nunca envia tenant_id: o município é derivado da identidade autenticada. No corpo ou
-#   na query, tenant_id resulta em 422. Em cabeçalho, nunca é lido.
+# Convenções:
+# - "ADR D-xx", "E-xx", "F-xx" e "G-xx" citam docs/adr/ADR-0002-decisoes-de-contrato-para-t01.md.
+#   "[PROPOSTA A2]" marca o que nem o R1 nem o ADR definem.
+# - O cliente nunca envia tenant_id: o município vem da identidade autenticada. No corpo ou na
+#   query resulta em 422. Em cabeçalho, nunca é lido.
 # - Vocabulário de domínio em português; estados e códigos de erro em inglês (ADR D-02).
 # - request_id é só correlação de log e erro. A idempotência humana usa client_request_id.
 # - x-papeis lista quem pode chamar a rota. O papel é verificado antes de procurar o objeto.
@@ -20,12 +17,11 @@
 openapi: 3.1.0
 info:
   title: Lupa do Asfalto API
-  version: 1.0.0-proposta.2
-  summary: Rascunho do contrato v1 para revisão do integrador.
+  version: 1.0.0
+  summary: Contrato HTTP v1.
   description: >-
-    Proposta não congelada do contrato HTTP v1. Não há implementação. Datas em UTC (RFC 3339),
+    Rotas com x-estado congelado são estáveis; as demais são provisórias. Datas em UTC (RFC 3339),
     coordenadas WGS84 em graus decimais, distâncias em metros.
-x-status: proposta-nao-congelada
 
 tags:
   - name: dispositivo
@@ -46,6 +42,8 @@ tags:
 paths:
   /v1/device/enroll:
     post:
+      x-estado: congelado
+      x-tarefa: T01
       tags: [dispositivo]
       operationId: enrollDevice
       summary: Troca um código de uso único por uma identidade de dispositivo revogável.
@@ -75,6 +73,8 @@ paths:
 
   /v1/device/token:
     post:
+      x-estado: congelado
+      x-tarefa: T01
       tags: [dispositivo]
       operationId: issueDeviceToken
       summary: Emite token curto restrito ao tenant e ao dispositivo.
@@ -105,6 +105,8 @@ paths:
 
   /v1/shifts:
     post:
+      x-estado: congelado
+      x-tarefa: T03
       tags: [dispositivo]
       operationId: createShift
       summary: Registra turno com ID local idempotente.
@@ -142,6 +144,8 @@ paths:
 
   /v1/shifts/{id}/close:
     post:
+      x-estado: congelado
+      x-tarefa: T03
       tags: [dispositivo]
       operationId: closeShift
       summary: Encerra o turno do dispositivo proprietário.
@@ -177,6 +181,8 @@ paths:
 
   /v1/photos:
     post:
+      x-estado: congelado
+      x-tarefa: T03
       tags: [dispositivo]
       operationId: uploadPhoto
       summary: Envia metadata e JPEG de uma captura.
@@ -243,6 +249,8 @@ paths:
 
   /v1/photos/{id}/status:
     get:
+      x-estado: congelado
+      x-tarefa: T03
       tags: [dispositivo]
       operationId: getPhotoStatus
       summary: Consulta ids e estado de uma foto, sem o original.
@@ -271,6 +279,8 @@ paths:
 
   /v1/occurrences:
     get:
+      x-estado: provisorio
+      x-tarefa: T06
       tags: [ocorrencias]
       operationId: listOccurrences
       summary: Lista ocorrências do tenant com filtros e cursor estável.
@@ -329,6 +339,8 @@ paths:
 
   /v1/occurrences/{id}:
     get:
+      x-estado: provisorio
+      x-tarefa: T06
       tags: [ocorrencias]
       operationId: getOccurrence
       summary: Ficha da ocorrência, observações e histórico paginado.
@@ -486,6 +498,8 @@ paths:
 
   /v1/occurrences/{id}/events:
     post:
+      x-estado: provisorio
+      x-tarefa: T06
       tags: [ocorrencias]
       operationId: postOccurrenceEvent
       summary: Registra um evento humano sobre a ocorrência.
@@ -556,6 +570,8 @@ paths:
 
   /v1/occurrences/{id}/evidence/{photo_id}:
     get:
+      x-estado: provisorio
+      x-tarefa: T06
       tags: [ocorrencias]
       operationId: getOccurrenceEvidence
       summary: Devolve URL assinada da imagem tratada, com expiração de 60 s.
@@ -598,6 +614,8 @@ paths:
 
   /v1/coverage:
     get:
+      x-estado: provisorio
+      x-tarefa: T08
       tags: [relatorios]
       operationId: getCoverage
       summary: Turnos e trajetos com qualidade; métricas por período e rota.
@@ -636,6 +654,8 @@ paths:
 
   /v1/day-list:
     get:
+      x-estado: provisorio
+      x-tarefa: T06
       tags: [relatorios]
       operationId: getDayList
       summary: Lista do dia por prioridade, departamento e proximidade configurada.
@@ -664,6 +684,8 @@ paths:
 
   /v1/exports/occurrences.csv:
     get:
+      x-estado: provisorio
+      x-tarefa: T08
       tags: [relatorios]
       operationId: exportOccurrencesCsv
       summary: Exporta ocorrências em CSV, com auditoria e proteção contra fórmulas.
@@ -704,6 +726,8 @@ paths:
 
   /v1/me:
     get:
+      x-estado: congelado
+      x-tarefa: T01
       tags: [sessao]
       operationId: getMe
       summary: Município, papel e secretaria do usuário autenticado.
@@ -736,6 +760,8 @@ paths:
 
   /v1/departments:
     get:
+      x-estado: congelado
+      x-tarefa: T01
       tags: [sessao]
       operationId: listDepartments
       summary: Secretarias do município, para filtros e atribuição.
@@ -762,6 +788,8 @@ paths:
 
   /v1/devices:
     get:
+      x-estado: congelado
+      x-tarefa: T01
       tags: [gestao-dispositivos]
       operationId: listDevices
       summary: Lista dispositivos do município.
@@ -788,6 +816,8 @@ paths:
 
   /v1/devices/enrollment-codes:
     post:
+      x-estado: congelado
+      x-tarefa: T01
       tags: [gestao-dispositivos]
       operationId: createEnrollmentCode
       summary: Emite código de cadastro de uso único.
@@ -826,6 +856,8 @@ paths:
 
   /v1/devices/{id}/revoke:
     post:
+      x-estado: congelado
+      x-tarefa: T01
       tags: [gestao-dispositivos]
       operationId: revokeDevice
       summary: Revoga o dispositivo.
@@ -860,6 +892,8 @@ paths:
 
   /v1/reviews:
     get:
+      x-estado: provisorio
+      x-tarefa: T06
       tags: [revisoes]
       operationId: listReviews
       summary: Lista pendências de associação, reabertura e verificação de reparo.
@@ -958,6 +992,8 @@ paths:
 
   /v1/reviews/{id}/resolve:
     post:
+      x-estado: provisorio
+      x-tarefa: T06
       tags: [revisoes]
       operationId: resolveReview
       summary: Decide uma pendência.
@@ -1023,6 +1059,8 @@ paths:
 
   /healthz:
     get:
+      x-estado: congelado
+      x-tarefa: T01
       tags: [saude]
       operationId: healthz
       summary: Processo vivo. Sem dados pessoais e sem segredos.
@@ -1038,6 +1076,8 @@ paths:
 
   /readyz:
     get:
+      x-estado: congelado
+      x-tarefa: T01
       tags: [saude]
       operationId: readyz
       summary: Prontidão; testa banco e dependências essenciais.
@@ -1144,7 +1184,8 @@ components:
     Proibido:
       description: >-
         403 — role_forbidden (o papel nunca pode executar a ação), no_membership (usuário sem vínculo
-        ativo) ou wrong_principal (tipo errado de credencial) (ADR D-14).
+        ativo), wrong_principal (tipo errado de credencial) ou mfa_required (sessão sem segundo fator)
+        (ADR D-14 e G-05).
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error403'}
@@ -1234,6 +1275,7 @@ components:
         - role_forbidden
         - no_membership
         - wrong_principal
+        - mfa_required
         - not_found
         - photo_digest_conflict
         - photo_seq_conflict
@@ -1262,7 +1304,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/Error'
         - properties:
-            code: {enum: [role_forbidden, no_membership, wrong_principal]}
+            code: {enum: [role_forbidden, no_membership, wrong_principal, mfa_required]}
 
     Error404:
       allOf:
@@ -1438,6 +1480,7 @@ components:
       properties:
         camera_profile:
           type: string
+          minLength: 1
           maxLength: 64
           description: '[PROPOSTA A2] perfil que o aparelho recebe no cadastro.'
 
@@ -1482,8 +1525,8 @@ components:
       required: [device_public_id, device_key]
       additionalProperties: false
       properties:
-        device_public_id: {type: string}
-        device_key: {type: string}
+        device_public_id: {type: string, minLength: 1, maxLength: 128}
+        device_key: {type: string, minLength: 1, maxLength: 128}
 
     DeviceTokenResponse:
       type: object
@@ -1509,8 +1552,9 @@ components:
         started_at: {type: string, format: date-time}
         camera_profile:
           type: string
+          minLength: 1
           maxLength: 64
-          description: Mesmo identificador usado na metadata de captura.
+          description: Código do perfil, único no município; já identifica a versão (ADR G-02).
         app_version: {type: string, minLength: 1, maxLength: 64}
 
     DiscardCounts:
@@ -1640,7 +1684,7 @@ components:
             Opcional (ADR D-12). Idade do fix na exposição da imagem, com relógio monotônico. Acima de
             2 s o app descarta a foto como fix_velho (ADR E-10). Usada para avançar a posição da
             câmera (ADR D-20); sem ela não há associação automática (ADR E-16).
-        camera_profile: {type: string, maxLength: 64}
+        camera_profile: {type: string, minLength: 1, maxLength: 64}
         image:
           type: object
           required: [width, height, sha256]
@@ -1651,6 +1695,7 @@ components:
             sha256:
               type: string
               pattern: '^[0-9a-f]{64}$'
+              maxLength: 64
       example:
         photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7a
         shift_id: e7ad652a-2197-48c3-ac65-7d91d5ce6911
@@ -2023,13 +2068,12 @@ components:
             payload:
               type: object
               additionalProperties: false
-              required: [assigned_to]
+              required: [department_id]
               properties:
-                assigned_to:
+                department_id:
                   type: string
                   format: uuid
-                  description: Usuário com membership ativa no mesmo tenant.
-                department_id: {type: string, format: uuid}
+                  description: Secretaria do mesmo município. Responsável individual fica fora da v1 (ADR G-07).
       unevaluatedProperties: false
 
     EventoIniciarAtendimento:
