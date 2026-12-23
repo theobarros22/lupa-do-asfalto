@@ -130,10 +130,11 @@ def list_devices(
     if cursor is not None:
         params["at"], params["id"] = decode_cursor(cursor)
         where = " WHERE (d.created_at, d.id) > (:at, :id)"
-    rows = user.conn.execute(
-        text(f"{DEVICE_COLUMNS}{where} ORDER BY d.created_at, d.id LIMIT :n"),  # noqa: S608
-        params,
-    ).all()
+    with transaction(user.tenant_id) as conn:
+        rows = conn.execute(
+            text(f"{DEVICE_COLUMNS}{where} ORDER BY d.created_at, d.id LIMIT :n"),  # noqa: S608
+            params,
+        ).all()
     page = [Device.model_validate(r._mapping) for r in rows[:limit]]
     more = len(rows) > limit
     return DevicePage(items=page, next_cursor=encode_cursor(page[-1].created_at, page[-1].id) if more else None)
@@ -151,33 +152,35 @@ def profile_id(conn: Connection, code: str | None) -> UUID | None:
 @router.post("/v1/devices/enrollment-codes", status_code=201)
 def create_enrollment_code(user: Admin, body: EnrollmentCodeRequest, response: Response) -> EnrollmentCode:
     code_id, code, now = uuid4(), new_secret(), utcnow()
-    user.conn.execute(
-        text("""INSERT INTO app.device_enrollment_codes
-                  (tenant_id, id, code_hash, camera_profile_id, created_by, created_at, expires_at)
-                VALUES (:t, :id, :hash, :profile, :by, :now, :exp)"""),
-        {
-            "t": user.tenant_id,
-            "id": code_id,
-            "hash": secret_hash(code),
-            "profile": profile_id(user.conn, body.camera_profile),
-            "by": user.user_id,
-            "now": now,
-            "exp": now + CODE_TTL,
-        },
-    )
-    audit(user.conn, user.tenant_id, "user", user.user_id, "enrollment_code.issue", "enrollment_code", code_id)
+    with transaction(user.tenant_id) as conn:
+        conn.execute(
+            text("""INSERT INTO app.device_enrollment_codes
+                      (tenant_id, id, code_hash, camera_profile_id, created_by, created_at, expires_at)
+                    VALUES (:t, :id, :hash, :profile, :by, :now, :exp)"""),
+            {
+                "t": user.tenant_id,
+                "id": code_id,
+                "hash": secret_hash(code),
+                "profile": profile_id(conn, body.camera_profile),
+                "by": user.user_id,
+                "now": now,
+                "exp": now + CODE_TTL,
+            },
+        )
+        audit(conn, user.tenant_id, "user", user.user_id, "enrollment_code.issue", "enrollment_code", code_id)
     response.headers["Cache-Control"] = "no-store"
     return EnrollmentCode(enrollment_code_id=code_id, enrollment_code=code, expires_at=now + CODE_TTL)
 
 
 @router.post("/v1/devices/{id}/revoke")
 def revoke_device(user: Admin, id: Id, body: DeviceRevokeRequest) -> Device:
-    changed = user.conn.execute(
-        text("UPDATE app.devices SET revoked_at = now() WHERE id = :d AND revoked_at IS NULL"), {"d": id}
-    ).rowcount
-    row = user.conn.execute(text(f"{DEVICE_COLUMNS} WHERE d.id = :d"), {"d": id}).first()  # noqa: S608
-    if not row:
-        raise errors.not_found()
-    if changed:
-        audit(user.conn, user.tenant_id, "user", user.user_id, "device.revoke", "device", id, body.reason)
+    with transaction(user.tenant_id) as conn:
+        changed = conn.execute(
+            text("UPDATE app.devices SET revoked_at = now() WHERE id = :d AND revoked_at IS NULL"), {"d": id}
+        ).rowcount
+        row = conn.execute(text(f"{DEVICE_COLUMNS} WHERE d.id = :d"), {"d": id}).first()  # noqa: S608
+        if not row:
+            raise errors.not_found()
+        if changed:
+            audit(conn, user.tenant_id, "user", user.user_id, "device.revoke", "device", id, body.reason)
     return Device.model_validate(row._mapping)

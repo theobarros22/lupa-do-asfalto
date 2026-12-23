@@ -10,7 +10,7 @@ def audit(
     conn: Connection,
     tenant_id: UUID,
     actor_type: str,
-    actor_id: UUID,
+    actor_id: UUID | str,
     action: str,
     object_type: str,
     object_id: UUID,

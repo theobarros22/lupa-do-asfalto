@@ -1,20 +1,24 @@
 """Isolamento entre municípios no banco. IDs: docs/protocols/t00/a6-plano-de-ci-e-isolamento.md."""
 
 import hashlib
+import os
 import threading
 from contextlib import contextmanager
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from lupa.bootstrap import LOGINS, OWNER_ROLES
 from lupa.db import set_tenant
 from lupa.provision import MembershipConflict, NewMunicipality, provision
 
 from .conftest import A, B, scalar, user_id
 
 APP = ("api", "sanitizer", "detector", "janitor", "provision")
+MATRIX = Path(__file__).with_name("access_matrix.txt")
 TENANT_FREE = {"municipalities", "alembic_version"}
 SAME_PHOTO = UUID("ffffffff-0000-4000-8000-000000000001")
 DEFINER = {"resolve_membership", "resolve_device", "consume_enrollment_code"}
@@ -71,6 +75,10 @@ PHOTO = text("""
   VALUES (:t, :photo, :s, :d, :p, :seq, now(), now(),
     ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography, :acc, :heading, :speed, :w, :h, :sha, 'quarentena/x',
     now() + make_interval(hours => :ttl), now())""")
+
+
+APPROVE = """UPDATE app.photos SET processing_state = 'sanitized', privacy_state = 'approved', redacted_key = 'x',
+  redacted_sha256 = sha256('x'), privacy_policy_version = 'v1', error_code = NULL WHERE id = :p"""
 
 
 def photo(ids, **changes):
@@ -158,6 +166,16 @@ def test_db_02_cannot_write_into_other_tenant(seeded, as_role):
             {"t": B, "i": uuid4(), "h": bytes(32)},
         )
     assert "row-level security" in str(error.value.orig)
+
+
+def test_db_02_cannot_move_a_row_to_other_tenant(db, seeded):
+    """Nenhum papel tem UPDATE em tenant_id; a política barra mesmo se um dia tiver."""
+    with db.admin.connect() as conn:
+        conn.execute(text("GRANT UPDATE (tenant_id) ON app.devices TO lupa_api"))
+        conn.execute(text("SET LOCAL ROLE lupa_api"))
+        set_tenant(conn, A)
+        with denied():
+            conn.execute(text("UPDATE app.devices SET tenant_id = :b"), {"b": B})
 
 
 @pytest.mark.parametrize("field", ["s", "d", "p"])
@@ -283,8 +301,16 @@ def test_db_17_nobody_belongs_to_the_owner_roles(db):
             text("""SELECT member::regrole::text AS member, admin_option, inherit_option, set_option
                     FROM pg_auth_members WHERE roleid IN ('lupa_queue'::regrole, 'lupa_resolver'::regrole)""")
         ).all()
+        everyone = set(
+            conn.execute(
+                text("""SELECT roleid::regrole::text, member::regrole::text FROM pg_auth_members
+                        WHERE roleid::regrole::text LIKE 'lupa%' OR member::regrole::text LIKE 'lupa%'""")
+            )
+        )
     assert len(rows) == 2
     assert {tuple(r) for r in rows} == {("lupa_migrator", True, False, False)}
+    owners = {(r, "lupa_migrator") for r in OWNER_ROLES}
+    assert everyone == owners | {(role, login) for login, role in LOGINS.items()}
 
 
 def test_db_18_resolver_answers_only_for_valid_identity(seeded, as_role):
@@ -317,6 +343,59 @@ def test_db_19_code_is_consumed_once_under_concurrency(db, seeded):
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert sorted(map(str, results)) == sorted([str(B), *["LA002"] * 5])
+
+
+def test_db_19_resolver_limits(db):
+    """O papel dono das funções, atacado por dentro."""
+    for statement, state in [
+        ("SELECT id FROM app.photos", "42501"),
+        ("SELECT id FROM app.municipalities", "42501"),
+        ("UPDATE app.device_enrollment_codes SET expires_at = now()", "42501"),
+        ("UPDATE app.device_enrollment_codes SET used_at = NULL", "42501"),
+        ("UPDATE app.devices SET revoked_at = NULL", "42501"),
+    ]:
+        with db.admin.connect() as conn, denied(state):
+            conn.execute(text("SET LOCAL ROLE lupa_resolver"))
+            conn.execute(text(statement))
+    with db.admin.connect() as conn:
+        conn.execute(text("UPDATE app.device_enrollment_codes SET used_at = now()"))
+        conn.execute(text("SET LOCAL ROLE lupa_resolver"))
+        assert conn.execute(text("UPDATE app.device_enrollment_codes SET used_at = now()")).rowcount == 0
+
+
+def test_db_20_only_one_wins_a_simultaneous_membership(db):
+    person, results, barrier = uuid4(), [], threading.Barrier(2)
+
+    def join(name):
+        data = NewMunicipality(
+            name=name, timezone="America/Sao_Paulo", members=[{"user_id": person, "role": "auditor"}]
+        )
+        barrier.wait()
+        try:
+            with db.provision.begin() as conn:
+                provision(conn, data)
+            results.append("ok")
+        except MembershipConflict:
+            results.append("conflito")
+
+    threads = [threading.Thread(target=join, args=(n,)) for n in ("X", "Y")]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(results) == ["conflito", "ok"]
+
+
+def test_db_20_inactive_membership_frees_the_person(db):
+    person = {"user_id": uuid4(), "role": "auditor"}
+    first = NewMunicipality(name="Antigo", timezone="America/Sao_Paulo", members=[person])
+    with db.provision.begin() as conn:
+        provision(conn, first)
+        conn.execute(text("UPDATE app.memberships SET active = false"))
+    second = NewMunicipality(name="Novo", timezone="America/Sao_Paulo", members=[person])
+    with db.provision.begin() as conn:
+        provision(conn, second)
+    with db.api.connect() as conn:
+        found = conn.scalar(text("SELECT tenant_id FROM app.resolve_membership(:u)"), {"u": person["user_id"]})
+    assert found == second.id
 
 
 def test_db_20_one_active_membership_per_person(db):
@@ -360,6 +439,9 @@ def test_janitor_expires_overdue_photos_of_both_tenants(db, seeded):
                       error_code = 'raw_expired' WHERE raw_expires_at <= now() AND raw_deleted_at IS NULL""")
         ).rowcount
     assert done == 2
+    with db.sanitizer.begin() as conn:  # sanitizador atrasado não ressuscita a foto
+        set_tenant(conn, A)
+        assert conn.execute(text(APPROVE), {"p": overdue}).rowcount == 0
 
 
 BAD = {
@@ -407,10 +489,56 @@ def test_redacted_image_only_exists_when_approved(seeded, as_role, change):
         as_role("sanitizer", A).execute(text(f"UPDATE app.photos SET {change}"))
 
 
-def test_sanitizer_can_approve(seeded, as_role):
-    changed = as_role("sanitizer", A).execute(
-        text("""UPDATE app.photos SET processing_state = 'sanitized', privacy_state = 'approved', redacted_key = 'x',
-                  redacted_sha256 = sha256('x'), privacy_policy_version = 'v1' WHERE id = :p"""),
+@pytest.mark.parametrize("role", ["sanitizer", "detector"])
+def test_workers_can_report_failure(seeded, as_role, role):
+    changed = as_role(role, A).execute(
+        text("UPDATE app.photos SET processing_state = 'failed', error_code = 'detect_error' WHERE id = :p"),
         {"p": SAME_PHOTO},
     )
     assert changed.rowcount == 1
+
+
+def test_sanitizer_can_approve(seeded, as_role):
+    assert as_role("sanitizer", A).execute(text(APPROVE), {"p": SAME_PHOTO}).rowcount == 1
+
+
+def test_new_function_is_closed_by_default(db):
+    with db.migrator.connect() as conn:
+        conn.execute(text("CREATE FUNCTION app.nova() RETURNS int LANGUAGE sql AS 'SELECT 1'"))
+        for role in APP:
+            assert not scalar(
+                conn, "SELECT has_function_privilege(:r, 'app.nova()', 'EXECUTE')", r=f"lupa_login_{role}"
+            )
+
+
+def test_privileges_and_policies_are_exactly_the_reviewed_ones(db):
+    """Qualquer privilégio ou política a mais, ou a menos, precisa aparecer na revisão do diff."""
+    current = access_matrix(db)
+    if os.environ.get("LUPA_UPDATE_ACCESS_MATRIX"):
+        MATRIX.write_text(current, encoding="utf-8", newline="\n")
+    assert current == MATRIX.read_text(encoding="utf-8")
+
+
+def access_matrix(db) -> str:
+    with db.admin.connect() as conn:
+        grants = conn.execute(
+            text("""
+            SELECT g.table_name, g.grantee, g.privilege_type,
+              CASE WHEN count(*) = (SELECT count(*) FROM information_schema.columns c
+                     WHERE c.table_schema = 'app' AND c.table_name = g.table_name)
+                THEN '*' ELSE string_agg(g.column_name, ', ' ORDER BY g.column_name) END AS cols
+            FROM information_schema.column_privileges g
+            WHERE g.table_schema = 'app' AND g.grantee <> 'lupa_migrator' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3""")
+        ).all()
+        policies = conn.execute(
+            text("""SELECT tablename, policyname, permissive, cmd, array_to_string(roles, ', ') AS roles,
+                      qual, with_check
+                    FROM pg_policies WHERE schemaname = 'app' ORDER BY 1, 2""")
+        ).all()
+    lines = ["# Gerado do banco. Atualize com LUPA_UPDATE_ACCESS_MATRIX=1 e revise o diff.", "", "## Privilégios", ""]
+    lines += [f"{g.table_name} | {g.grantee} | {g.privilege_type} | {g.cols}" for g in grants]
+    lines += ["", "## Políticas", ""]
+    for p in policies:
+        rule = " ".join(f"{p.qual} CHECK {p.with_check}".split())
+        lines.append(f"{p.tablename} | {p.policyname} | {p.permissive} | {p.cmd} | {p.roles} | {rule}")
+    return "\n".join(lines) + "\n"

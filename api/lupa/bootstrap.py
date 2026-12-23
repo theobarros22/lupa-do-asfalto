@@ -51,6 +51,15 @@ def bootstrap(conn: Connection, passwords: dict[str, str]) -> None:
             set_password(login)
             ddl(f"GRANT {role} TO {login} WITH ADMIN FALSE, INHERIT TRUE, SET FALSE")
 
+    expected = {(role, "lupa_migrator") for role in OWNER_ROLES} | {(r, login) for login, r in LOGINS.items()}
+    actual = conn.execute(
+        text("""SELECT r.rolname, m.rolname FROM pg_auth_members a JOIN pg_roles r ON r.oid = a.roleid
+                JOIN pg_roles m ON m.oid = a.member
+                WHERE starts_with(r.rolname, 'lupa_') OR starts_with(m.rolname, 'lupa_')""")
+    )
+    if extra := {tuple(r) for r in actual} - expected:
+        raise RuntimeError(f"Vínculos de papel inesperados; revogue antes de seguir: {sorted(extra)}")
+
     ddl("CREATE EXTENSION IF NOT EXISTS postgis")
     ddl("CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION lupa_migrator")
     ddl("REVOKE CREATE ON SCHEMA public FROM PUBLIC")

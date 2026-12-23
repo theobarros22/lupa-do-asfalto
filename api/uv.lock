@@ -649,6 +649,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "sqlalchemy" },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 
@@ -672,6 +673,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.16,<3" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15,<3" },
     { name = "sqlalchemy", specifier = ">=2.1,<2.2" },
+    { name = "tzdata", specifier = ">=2026.1" },
     { name = "uvicorn", specifier = ">=0.58,<0.59" },
 ]
 

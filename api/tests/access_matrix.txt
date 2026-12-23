@@ -1,0 +1,67 @@
+# Gerado do banco. Atualize com LUPA_UPDATE_ACCESS_MATRIX=1 e revise o diff.
+
+## Privilégios
+
+audit_events | lupa_api | INSERT | *
+audit_events | lupa_api | SELECT | *
+audit_events | lupa_provision | INSERT | *
+audit_events | lupa_worker_detector | INSERT | *
+audit_events | lupa_worker_sanitizer | INSERT | *
+camera_profiles | lupa_api | SELECT | *
+camera_profiles | lupa_provision | INSERT | *
+camera_profiles | lupa_provision | SELECT | *
+camera_profiles | lupa_worker_detector | SELECT | *
+departments | lupa_api | SELECT | *
+departments | lupa_provision | INSERT | *
+departments | lupa_provision | SELECT | *
+departments | lupa_provision | UPDATE | name, type
+device_enrollment_codes | lupa_api | INSERT | *
+device_enrollment_codes | lupa_api | SELECT | camera_profile_id, created_at, created_by, expires_at, id, tenant_id, used_at, used_by_device_id
+device_enrollment_codes | lupa_api | UPDATE | used_by_device_id
+device_enrollment_codes | lupa_resolver | SELECT | *
+device_enrollment_codes | lupa_resolver | UPDATE | used_at
+devices | lupa_api | INSERT | *
+devices | lupa_api | SELECT | camera_profile_id, created_at, id, last_seen_at, public_id, revoked_at, tenant_id
+devices | lupa_api | UPDATE | last_seen_at, revoked_at
+devices | lupa_resolver | SELECT | *
+memberships | lupa_api | SELECT | *
+memberships | lupa_provision | INSERT | *
+memberships | lupa_provision | SELECT | *
+memberships | lupa_provision | UPDATE | active, department_id, role
+memberships | lupa_resolver | SELECT | *
+municipalities | lupa_api | SELECT | *
+municipalities | lupa_provision | INSERT | *
+municipalities | lupa_provision | SELECT | *
+municipalities | lupa_provision | UPDATE | active, name, settings, timezone
+municipalities | lupa_worker_detector | SELECT | id, settings
+photos | lupa_api | INSERT | *
+photos | lupa_api | SELECT | accuracy_m, camera_profile_id, capture_point, captured_at, created_at, device_id, error_code, fix_age_ms, gps_at, heading_accuracy_deg, heading_deg, heading_source, height, id, privacy_policy_version, privacy_state, processing_state, raw_deleted_at, raw_expires_at, redacted_key, redacted_sha256, seq, sha256, shift_id, speed_mps, tenant_id, width
+photos | lupa_janitor | SELECT | created_at, id, privacy_state, processing_state, raw_deleted_at, raw_expires_at, raw_key, tenant_id
+photos | lupa_janitor | UPDATE | error_code, privacy_state, processing_state, raw_deleted_at
+photos | lupa_worker_detector | SELECT | accuracy_m, camera_profile_id, capture_point, captured_at, created_at, device_id, fix_age_ms, gps_at, heading_accuracy_deg, heading_deg, heading_source, height, id, privacy_state, processing_state, redacted_key, redacted_sha256, seq, shift_id, speed_mps, tenant_id, width
+photos | lupa_worker_detector | UPDATE | error_code, processing_state
+photos | lupa_worker_sanitizer | SELECT | *
+photos | lupa_worker_sanitizer | UPDATE | error_code, privacy_policy_version, privacy_state, processing_state, redacted_key, redacted_sha256
+shifts | lupa_api | INSERT | *
+shifts | lupa_api | SELECT | *
+shifts | lupa_api | UPDATE | discard_counts, ended_at, state
+shifts | lupa_worker_detector | SELECT | *
+
+## Políticas
+
+audit_events | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
+camera_profiles | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
+departments | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
+device_enrollment_codes | resolver_consume | PERMISSIVE | UPDATE | lupa_resolver | (used_at IS NULL) CHECK (used_at IS NOT NULL)
+device_enrollment_codes | resolver_read | PERMISSIVE | SELECT | lupa_resolver | true CHECK None
+device_enrollment_codes | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
+devices | resolver_read | PERMISSIVE | SELECT | lupa_resolver | true CHECK None
+devices | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
+memberships | resolver_read | PERMISSIVE | SELECT | lupa_resolver | true CHECK None
+memberships | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
+municipalities | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (id = app.current_tenant()) CHECK (id = app.current_tenant())
+photos | failed_is_final | RESTRICTIVE | UPDATE | lupa_worker_detector, lupa_worker_sanitizer | (processing_state <> 'failed'::text) CHECK true
+photos | janitor_expire | PERMISSIVE | UPDATE | lupa_janitor | ((raw_deleted_at IS NULL) AND ((privacy_state = 'approved'::text) OR (raw_expires_at <= now()))) CHECK ((privacy_state = 'approved'::text) OR (raw_expires_at <= now()))
+photos | janitor_read | PERMISSIVE | SELECT | lupa_janitor | ((privacy_state = 'approved'::text) OR (created_at <= (now() - '12:00:00'::interval))) CHECK None
+photos | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())
+shifts | tenant_isolation | PERMISSIVE | ALL | lupa_api, lupa_provision, lupa_worker_detector, lupa_worker_sanitizer | (tenant_id = app.current_tenant()) CHECK (tenant_id = app.current_tenant())

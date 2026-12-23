@@ -19,8 +19,10 @@ def get_engine() -> Engine:
 
 
 @contextmanager
-def transaction() -> Iterator[Connection]:
+def transaction(tenant_id: UUID | None = None) -> Iterator[Connection]:
     with get_engine().begin() as conn:
+        if tenant_id:
+            set_tenant(conn, tenant_id)
         yield conn
 
 

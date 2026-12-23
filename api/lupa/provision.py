@@ -6,12 +6,15 @@ LUPA_PROVISION_DATABASE_URL=... python -m lupa.provision municipio.json
 import json
 import os
 import sys
+from typing import Annotated
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import IntegrityError
 
+from .audit import audit
 from .db import set_tenant
 from .schemas import Role
 
@@ -44,7 +47,7 @@ class NewProfile(Strict):
 class NewMunicipality(Strict):
     id: UUID = Field(default_factory=uuid4)
     name: str
-    timezone: str
+    timezone: Annotated[str, AfterValidator(lambda name: ZoneInfo(name).key)]
     departments: list[NewDepartment] = []
     members: list[NewMember] = []
     camera_profiles: list[NewProfile] = []
@@ -85,11 +88,12 @@ def provision(conn: Connection, data: NewMunicipality) -> UUID:
                       :resolution_h)"""),
             {"t": data.id, "id": uuid4(), **p.model_dump()},
         )
+    audit(conn, data.id, "support", "provision", "municipality.create", "municipality", data.id)
     return data.id
 
 
 def main() -> None:
-    with open(sys.argv[1], encoding="utf-8") as f:
+    with open(sys.argv[1], encoding="utf-8-sig") as f:
         data = NewMunicipality.model_validate(json.load(f))
     engine = create_engine(os.environ["LUPA_PROVISION_DATABASE_URL"], hide_parameters=True)
     with engine.begin() as conn:

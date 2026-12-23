@@ -23,9 +23,14 @@ jobs:
       UV_PROJECT: api
       LUPA_TEST_ADMIN_URL: postgresql+psycopg://postgres:ci-descartavel@127.0.0.1:5433/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Segredos no histórico
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner .
       - run: pipx install uv==0.11.32
       - run: uv sync --locked
       - run: uv run --no-sync ruff check .

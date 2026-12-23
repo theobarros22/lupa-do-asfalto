@@ -69,6 +69,10 @@ def upgrade() -> None:
       USING (raw_deleted_at IS NULL AND (privacy_state = 'approved' OR raw_expires_at <= now()))
       WITH CHECK (privacy_state = 'approved' OR raw_expires_at <= now());
 
+    -- failed é terminal: worker atrasado não ressuscita foto vencida (ADR-0002 F-07).
+    CREATE POLICY failed_is_final ON app.photos AS RESTRICTIVE FOR UPDATE
+      TO lupa_worker_sanitizer, lupa_worker_detector USING (processing_state <> 'failed') WITH CHECK (true);
+
     -- A API grava raw_key e nunca mais o lê.
     GRANT INSERT, SELECT (tenant_id, id, shift_id, device_id, camera_profile_id, seq, captured_at, gps_at,
       capture_point, accuracy_m, heading_deg, heading_accuracy_deg, heading_source, speed_mps, fix_age_ms,

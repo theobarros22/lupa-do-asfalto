@@ -2,7 +2,6 @@
 
 import hashlib
 import secrets
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Annotated
@@ -20,6 +19,7 @@ from .settings import Settings, get_settings
 
 DEVICE_ISSUER = "lupa-api"
 DEVICE_AUDIENCE = "lupa-device"
+CLOCK_SKEW_S = 10
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -34,18 +34,10 @@ def new_secret() -> str:
 
 @dataclass(frozen=True)
 class User:
-    conn: Connection
     tenant_id: UUID
     user_id: UUID
     role: str
     department_id: UUID | None
-
-
-@dataclass(frozen=True)
-class DeviceIdentity:
-    conn: Connection
-    tenant_id: UUID
-    device_id: UUID
 
 
 def issue_device_token(settings: Settings, tenant_id: UUID, device_id: UUID) -> str:
@@ -82,14 +74,19 @@ def _decode(token: str, settings: Settings) -> tuple[str, dict]:
         else:
             raise errors.credential_invalid()
         claims = jwt.decode(
-            token, key, algorithms=[alg], issuer=issuer, audience=audience, options={"require": required}
+            token,
+            key,
+            algorithms=[alg],
+            issuer=issuer,
+            audience=audience,
+            leeway=CLOCK_SKEW_S,
+            options={"require": required},
         )
         UUID(claims["sub"])
-        UUID(claims.get("tid", claims["sub"]))
         return kind, claims
     except jwt.ExpiredSignatureError:
         raise errors.token_expired() from None
-    except (jwt.InvalidTokenError, ValueError, TypeError):
+    except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError):
         raise errors.credential_invalid() from None
 
 
@@ -112,9 +109,13 @@ def refuse_tenant_param(request: Request) -> None:
 
 
 def require_user(*roles: str):
-    """Papéis que podem usar a rota; o papel é conferido antes de qualquer objeto."""
+    """Papéis que podem usar a rota; o papel é conferido antes de qualquer objeto.
 
-    def dependency(request: Request, decoded: Decoded) -> Iterator[User]:
+    A conexão é devolvida antes de a rota começar. Segurá-la aqui trava a API sob carga: a rota
+    espera uma thread que está ocupada esperando conexão.
+    """
+
+    def dependency(request: Request, decoded: Decoded) -> User:
         kind, claims = decoded
         if kind != "user":
             raise errors.ApiError(403, "wrong_principal", "Credencial de outro tipo.")
@@ -127,24 +128,12 @@ def require_user(*roles: str):
                 set_tenant(conn, row.tenant_id)
             if not row or not conn.scalar(text("SELECT active FROM app.municipalities")):
                 raise errors.ApiError(403, "no_membership", "Usuário sem vínculo ativo.")
-            if row.role not in roles:
-                raise errors.ApiError(403, "role_forbidden", "Seu papel não permite esta ação.")
-            refuse_tenant_param(request)
-            yield User(conn, row.tenant_id, user_id, row.role, row.department_id)
-
-    return Depends(dependency, scope="function")
-
-
-def _device(request: Request, decoded: Decoded) -> Iterator[DeviceIdentity]:
-    kind, claims = decoded
-    if kind != "device":
-        raise errors.ApiError(403, "wrong_principal", "Credencial de outro tipo.")
-    tenant_id, device_id = UUID(claims["tid"]), UUID(claims["sub"])
-    with transaction() as conn:
-        set_tenant(conn, tenant_id)
-        check_device(conn, device_id)
+        if row.role not in roles:
+            raise errors.ApiError(403, "role_forbidden", "Seu papel não permite esta ação.")
         refuse_tenant_param(request)
-        yield DeviceIdentity(conn, tenant_id, device_id)
+        return User(row.tenant_id, user_id, row.role, row.department_id)
+
+    return Depends(dependency)
 
 
 def check_device(conn: Connection, device_id: UUID) -> None:
@@ -158,6 +147,3 @@ def check_device(conn: Connection, device_id: UUID) -> None:
         raise errors.credential_invalid()
     if row.revoked:
         raise errors.device_revoked()
-
-
-require_device = Depends(_device, scope="function")

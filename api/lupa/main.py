@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import uuid4
 
@@ -16,10 +17,19 @@ from .auth import User, refuse_tenant_param, require_user
 from .db import transaction
 from .errors import ApiError
 from .schemas import Department, DepartmentList, Health, Me, Municipality
+from .settings import get_settings
 
 log = logging.getLogger("lupa")
+
+
 # O contrato publicado é docs/protocols/openapi.yaml, não o gerado pelo framework.
-app = FastAPI(title="Lupa do Asfalto API", openapi_url=None)
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    get_settings()  # configuração errada impede a partida, em vez de virar 401 para todo mundo
+    yield
+
+
+app = FastAPI(title="Lupa do Asfalto API", openapi_url=None, lifespan=lifespan)
 AnyUser = Annotated[User, require_user("municipal_admin", "reviewer", "field_operator", "auditor")]
 
 
@@ -35,12 +45,23 @@ class RequestId:
         rid = str(uuid4())
         request_id.set(rid)
 
+        started = False
+
         async def tagged(message):
+            nonlocal started
             if message["type"] == "http.response.start":
+                started = True
                 message["headers"] = [*message.get("headers", []), (b"x-request-id", rid.encode())]
             await send(message)
 
-        await self.inner(scope, receive, tagged)
+        try:
+            await self.inner(scope, receive, tagged)
+        except Exception as exc:
+            # Só o tipo: a mensagem de uma exceção qualquer pode trazer dado do pedido.
+            log.error("inesperado request_id=%s tipo=%s", rid, type(exc).__name__)
+            if started:
+                raise
+            await failure(500, "unavailable", "Erro interno.")(scope, receive, tagged)
 
 
 app.add_middleware(RequestId)
@@ -68,7 +89,8 @@ async def validation_error(_: Request, exc: RequestValidationError):
 async def http_error(_: Request, exc: HTTPException):
     if exc.status_code in (404, 405):
         return failure(exc.status_code, "not_found", "Não encontrado.")
-    return failure(exc.status_code, "invalid_request", "Requisição inválida.")
+    # O framework usa 400 para corpo ilegível; no contrato isso é 422.
+    return failure(422, "invalid_request", "Requisição inválida.")
 
 
 def unavailable() -> JSONResponse:
@@ -82,7 +104,7 @@ async def database_error(_: Request, exc: Exception):
     log.error("banco request_id=%s sqlstate=%s", request_id.get(), getattr(orig, "sqlstate", None))
     if isinstance(exc, OperationalError | InterfaceError | PoolTimeout):
         return unavailable()
-    return JSONResponse({"code": "unavailable", "message": "Erro interno.", "request_id": request_id.get()}, 500)
+    return failure(500, "unavailable", "Erro interno.")
 
 
 @app.get("/healthz", dependencies=[Depends(refuse_tenant_param)])
@@ -99,7 +121,8 @@ def readyz() -> Health:
 
 @app.get("/v1/me")
 def me(user: AnyUser) -> Me:
-    row = user.conn.execute(text("SELECT id, name, timezone FROM app.municipalities")).one()
+    with transaction(user.tenant_id) as conn:
+        row = conn.execute(text("SELECT id, name, timezone FROM app.municipalities")).one()
     return Me(
         user_id=user.user_id,
         role=user.role,
@@ -110,7 +133,8 @@ def me(user: AnyUser) -> Me:
 
 @app.get("/v1/departments")
 def departments(user: AnyUser) -> DepartmentList:
-    rows = user.conn.execute(text("SELECT id, name, type FROM app.departments ORDER BY name, id LIMIT 200"))
+    with transaction(user.tenant_id) as conn:
+        rows = conn.execute(text("SELECT id, name, type FROM app.departments ORDER BY name, id LIMIT 200")).all()
     return DepartmentList(items=[Department.model_validate(r._mapping) for r in rows])
 
 

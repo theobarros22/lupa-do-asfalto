@@ -1,15 +1,20 @@
 """API de ponta a ponta, com banco real e dois municípios."""
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from uuid import uuid4
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from lupa.db import set_tenant
+from lupa.main import app
 from lupa.schemas import utcnow
 from lupa.settings import get_settings
 
@@ -86,7 +91,7 @@ def test_bad_user_tokens(client, user_token, keys):
     settings = get_settings()
     now = utcnow()
     forged = {"iss": "lupa-api", "aud": "lupa-device", "sub": str(uuid4()), "tid": str(A), "exp": now}
-    expect(client.get("/v1/me", headers=user_token(exp=now - timedelta(seconds=1))), 401, "token_expired")
+    expect(client.get("/v1/me", headers=user_token(exp=now - timedelta(minutes=1))), 401, "token_expired")
     bad = [
         user_token(key=other),
         user_token(iss="https://outro.exemplo.test"),
@@ -98,6 +103,7 @@ def test_bad_user_tokens(client, user_token, keys):
         # Confusão de algoritmo: a chave pública usada como segredo HMAC.
         {"Authorization": "Bearer " + hmac_with_public_key(keys.public, forged)},
         user_token(key=settings.device_token_secret.get_secret_value(), algorithm="HS512"),
+        user_token(key=settings.device_token_secret.get_secret_value(), algorithm="HS256", tid=[1]),
         {"Authorization": "Bearer a.b.c"},
         {"Authorization": "Bearer "},
     ]
@@ -134,10 +140,15 @@ def test_tenant_id_from_client_is_refused(client, user_token):
         422,
         "invalid_request",
     )
-    expect(client.post("/v1/device/enroll?tenant_id=x", json={"enrollment_code": "x" * 10}), 422, "invalid_request")
+    for path, body in (
+        ("/v1/device/enroll", {"enrollment_code": "x" * 10}),
+        ("/v1/device/token", {"device_public_id": "x", "device_key": "x"}),
+    ):
+        expect(client.post(path, params={"tenant_id": "x"}, json=body), 422, "invalid_request")
+        expect(client.post(path, json={**body, "tenant_id": "x"}), 422, "invalid_request")
 
 
-def test_enroll_token_and_revoke(client, user_token, enroll):
+def test_enroll_token_and_revoke(client, db, user_token, enroll):
     device = enroll(A)
     assert device["camera_profile"] == "front-fixed-v1"
     device_headers(client, device)
@@ -164,6 +175,13 @@ def test_enroll_token_and_revoke(client, user_token, enroll):
     )
     again = client.post(url, json={"reason": "De novo"}, headers=user_token(A)).json()
     assert first["revoked_at"] and first == again
+    with db.api.begin() as conn:
+        set_tenant(conn, A)
+        event = conn.execute(
+            text("SELECT actor_id, reason FROM app.audit_events WHERE action = 'device.revoke' AND object_id = :d"),
+            {"d": mine["id"]},
+        ).one()  # a repetição não gera segundo evento
+    assert tuple(event) == (str(user_id(A, "municipal_admin")), "Extraviado")
     credential = {k: device[k] for k in ("device_public_id", "device_key")}
     expect(client.post("/v1/device/token", json=credential), 401, "device_revoked")
 
@@ -200,7 +218,7 @@ def test_failed_enrollment_gives_the_code_back(client, user_token, monkeypatch):
     code = client.post("/v1/devices/enrollment-codes", json={}, headers=user_token()).json()["enrollment_code"]
     with monkeypatch.context() as patch:
         patch.setattr("lupa.devices.audit", lambda *a, **k: 1 / 0)
-        assert client.post("/v1/device/enroll", json={"enrollment_code": code}).status_code == 500
+        expect(client.post("/v1/device/enroll", json={"enrollment_code": code}), 500, "unavailable")
     assert client.post("/v1/device/enroll", json={"enrollment_code": code}).status_code == 201
 
 
@@ -293,6 +311,58 @@ def test_errors_do_not_echo_input(client, user_token):
     expect(nul, 422, "invalid_request")
 
 
+@pytest.mark.parametrize("body", [b"\xff\xfe", b'{"a":"\xc3"}', b"[" * 100_000, b'{"device_key":' + b"9" * 5000 + b"}"])
+def test_unreadable_body_is_422(client, body):
+    response = client.post("/v1/device/token", content=body, headers={"Content-Type": "application/json"})
+    expect(response, 422, "invalid_request")
+
+
+def test_many_simultaneous_requests_do_not_starve_the_pool(client, user_token):
+    """Regressão: a autorização segurava a conexão enquanto a rota esperava uma thread."""
+    headers = user_token()
+    with ThreadPoolExecutor(80) as pool:
+        codes = list(pool.map(lambda _: client.get("/v1/me", headers=headers).status_code, range(160)))
+    assert codes == [200] * 160
+
+
+def test_commit_happens_before_the_answer(client, user_token, monkeypatch):
+    def broken_commit(*_):
+        raise OperationalError("COMMIT", {}, Exception("queda"))
+
+    monkeypatch.setattr("sqlalchemy.engine.base.Connection._commit_impl", broken_commit)
+    expect(client.post("/v1/devices/enrollment-codes", json={}, headers=user_token()), 503, "unavailable")
+
+
+def test_secrets_are_not_cached(client, enroll, user_token):
+    code = client.post("/v1/devices/enrollment-codes", json={}, headers=user_token()).json()["enrollment_code"]
+    enrolled = client.post("/v1/device/enroll", json={"enrollment_code": code})
+    credential = {k: enrolled.json()[k] for k in ("device_public_id", "device_key")}
+    for response in (enrolled, client.post("/v1/device/token", json=credential)):
+        assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"LUPA_DEVICE_TOKEN_SECRET": "curto-demais"},
+        {"LUPA_USER_JWT_PUBLIC_KEY": "nao-e-pem"},
+        {"LUPA_USER_JWT_ISSUER": None},
+        {"LUPA_DATABASE_URL": None},
+    ],
+)
+def test_bad_configuration_stops_the_start(client, monkeypatch, change):
+    for name, value in change.items():
+        monkeypatch.setenv(name, value) if value else monkeypatch.delenv(name)
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(ValidationError) as error, TestClient(app):
+            pass
+        assert "curto-demais" not in str(error.value)
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+
+
 def test_unknown_routes_and_methods(client):
     for method, path in [("GET", "/v1/nada"), ("PATCH", "/v1/devices"), ("GET", "/openapi.json"), ("GET", "/docs")]:
         response = client.request(method, path)
@@ -310,7 +380,6 @@ def test_admin_actions_are_audited(client, db, user_token, enroll):
         )
         assert issued >= 1
         assert scalar(conn, "SELECT count(*) FROM app.audit_events WHERE action = 'device.enroll'") >= 1
-        assert scalar(conn, "SELECT count(*) FROM app.audit_events WHERE tenant_id <> :a", a=A) == 0
 
 
 def test_database_down_is_503(client, user_token, monkeypatch):
