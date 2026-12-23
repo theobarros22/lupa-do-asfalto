@@ -20,7 +20,7 @@
 | API inicial em ambiente local | **Cumprido.** 9 das 13 rotas congeladas; as 4 de turno e foto são do T03. |
 | Dois tenants isolados em teste | **Cumprido**, em PostgreSQL 16.16 e PostGIS 3.4 reais, no banco e na API. |
 | OpenAPI versionada | **Cumprido.** Versão 1.0.0, com digest conferido em teste. |
-| Nenhum segredo publicado | **Parcial.** Busca por padrões não achou nada. A varredura do histórico (gitleaks) está no CI e ainda não teve execução confirmada. |
+| Nenhum segredo publicado | **Parcial.** Busca por padrões não achou nada. A varredura do histórico (gitleaks) está no CI, que não chegou a iniciar (seção 6). |
 | Storage local segregado | **Adiado para o T03** (ADR-0002 H-05). |
 
 ## 3. O que existe
@@ -55,7 +55,7 @@ As correções não passaram por segunda revisão independente.
 
 ## 6. Não verificado
 
-- GitHub Actions: o workflow foi publicado, mas o resultado não foi visto.
+- GitHub Actions: **nenhum passo rodou**. O GitHub recusou iniciar o job por pagamento pendente ou limite de gastos da conta. O workflow, incluindo a varredura de segredos, segue sem prova.
 - Compose e imagem `postgis/postgis:16-3.4`: não havia Docker no ambiente. A imagem está fixada por tag, não por digest.
 - Windows real. Fim de linha CRLF foi só simulado, pelo revisor.
 - Graphify e RTK: não instalados no ambiente. O grafo deve ser gerado na máquina do Theo.
