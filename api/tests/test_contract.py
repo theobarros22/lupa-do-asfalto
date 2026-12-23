@@ -179,3 +179,16 @@ def test_examples_in_the_contract_are_valid():
     walk(SPEC["paths"])
     walk(SPEC["components"]["responses"])
     assert checked > 20
+
+
+def test_shared_capture_is_consistent():
+    """A mesma captura é usada pelo app e pelo servidor (ADR-0003 J-01)."""
+    shared = json.loads((PROTOCOLS / "fixtures/captura-sintetica.json").read_text(encoding="utf-8"))
+    image = (PROTOCOLS / "fixtures" / shared["image_file"]).read_bytes()
+    assert len(image) == shared["image_bytes"]
+    assert hashlib.sha256(image).hexdigest() == shared["metadata"]["image"]["sha256"]
+    assert shared["metadata"]["shift_id"] == shared["shift"]["shift_id"]
+    assert accepts("ShiftCreateRequest", shared["shift"]) == (True, True)
+    assert accepts("CaptureMetadata", shared["metadata"]) == (True, True)
+    assert accepts("ShiftCloseRequest", shared["close"]) == (True, True)
+    assert validator("PhotoAck").is_valid(shared["expected"]["first_upload"]["body"])

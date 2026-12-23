@@ -30,7 +30,8 @@ def test_no_weights_keys_or_street_media():
         assert f.suffix.lower() not in FORBIDDEN, f
         assert f.name == ".env.example" or not f.name.startswith(".env"), f
         # Material de divulgação fica em docs/assets; qualquer outra foto ou vídeo é suspeita.
-        assert f.suffix.lower() not in PHOTO or f.is_relative_to("docs/assets"), f
+        allowed = f.is_relative_to("docs/assets") or str(f) == "docs/protocols/fixtures/captura-sintetica.jpg"
+        assert f.suffix.lower() not in PHOTO or allowed, f
 
 
 def test_internal_docs_are_not_published():
