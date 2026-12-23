@@ -1,0 +1,1246 @@
+# Lupa do Asfalto — OpenAPI v1 (PROPOSTA, NÃO CONGELADA)
+#
+# Tarefa: T00 (preparação de T01/T03/T06). Agente: A2 — API/Dados.
+# Status: PROPOSTA. Gate 0 pendente. O congelamento do contrato só ocorre no T01, pelo integrador.
+# Data: 2026-12-22. Commit base: bad80f6.
+# Fonte normativa: docs/superpowers/plans/lupa-do-asfalto-r1.md §3 (tabela "Endpoints v1"), §2 e §5.
+#
+# Convenções deste rascunho:
+# - Tudo que o R1 define está transcrito sem alteração de semântica.
+# - Tudo que o R1 NÃO define e foi preciso preencher para o documento ser válido está marcado
+#   com "[PROPOSTA A2]" na descrição. Esses pontos estão listados em
+#   a2-schema-e-migrations-proposta.md (§8 e §9) para decisão do integrador.
+# - O cliente nunca envia tenant_id: o município é derivado da identidade autenticada.
+#   Os corpos de requisição recusam campos desconhecidos, portanto tenant_id resulta em 422.
+# - Cobertura por segmento, lacunas e estado explícito de privacidade (R1.1 §2 e §6) NÃO estão
+#   neste arquivo: são proposta de alteração de contrato (PAC) descrita no documento de schema.
+openapi: 3.1.0
+info:
+  title: Lupa do Asfalto API
+  version: 1.0.0-proposta.1
+  summary: Rascunho do contrato v1 para revisão do integrador.
+  description: >-
+    Proposta não congelada do contrato HTTP v1. Não há implementação. Datas em UTC (RFC 3339),
+    coordenadas WGS84 em graus decimais, distâncias em metros.
+x-status: proposta-nao-congelada
+
+tags:
+  - name: dispositivo
+    description: Cadastro, token, turnos e envio de fotos pelo aparelho.
+  - name: ocorrencias
+    description: Listagem, ficha, eventos humanos e evidência tratada.
+  - name: relatorios
+    description: Cobertura, lista do dia e exportação.
+  - name: saude
+    description: Saúde e prontidão, sem dados pessoais e sem segredos.
+
+paths:
+  /v1/device/enroll:
+    post:
+      tags: [dispositivo]
+      operationId: enrollDevice
+      summary: Troca um código de uso único por uma identidade de dispositivo revogável.
+      description: >-
+        Código de uso único, emitido por gestor, com validade curta (R1 §3). Sem autenticação
+        prévia: o próprio código é a prova. [PROPOSTA A2] código inválido, expirado ou já usado
+        responde 401 sem distinguir o motivo.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceEnrollRequest'
+      responses:
+        '201':
+          description: Dispositivo cadastrado. A chave é exibida uma única vez.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceEnrollResponse'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/device/token:
+    post:
+      tags: [dispositivo]
+      operationId: issueDeviceToken
+      summary: Emite token curto restrito ao tenant e ao dispositivo.
+      description: >-
+        Recebe a credencial do dispositivo e devolve token de curta duração (R1 §3).
+        Dispositivo revogado responde 401.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceTokenRequest'
+      responses:
+        '200':
+          description: Token emitido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceTokenResponse'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/shifts:
+    post:
+      tags: [dispositivo]
+      operationId: createShift
+      summary: Registra turno com ID local idempotente.
+      description: >-
+        201 na criação e 200 quando o mesmo ID já foi registrado (R1 §3).
+        [PROPOSTA A2] mesmo ID com conteúdo divergente responde 409, por analogia com fotos.
+      security:
+        - dispositivoBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftCreateRequest'
+      responses:
+        '201':
+          description: Turno criado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+        '200':
+          description: Turno já registrado; devolve o estado existente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '409': {$ref: '#/components/responses/Conflito'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/shifts/{id}/close:
+    post:
+      tags: [dispositivo]
+      operationId: closeShift
+      summary: Encerra o turno do dispositivo proprietário.
+      description: >-
+        Pode chegar antes das fotos que ainda estão na fila do aparelho; o turno encerrado
+        continua aceitando uploads daquele turno (R1 §3). [PROPOSTA A2] repetição é idempotente
+        e devolve 200 com o estado existente.
+      security:
+        - dispositivoBearer: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftCloseRequest'
+      responses:
+        '200':
+          description: Turno encerrado (ou já encerrado).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/photos:
+    post:
+      tags: [dispositivo]
+      operationId: uploadPhoto
+      summary: Envia metadata e JPEG de uma captura.
+      description: >-
+        Multipart com as partes metadata (JSON) e image (JPEG), recebido em streaming com limite.
+        A API confere autenticação e escopo, digest, magic bytes, limite de pixels e decode, salva
+        o original em quarentena privada e só confirma depois de objeto e tarefa persistidos.
+        202 para foto nova, 200 para duplicata (mesmo ID e mesmo digest, com o estado real) e 409
+        para o mesmo ID com conteúdo divergente. Limites iniciais: 5 MiB comprimidos e 12 MP
+        decodificados; tolerância de relógio e intervalo geográfico configuráveis (R1 §2 e §3).
+        O cliente não encerra o upload até receber a confirmação durável.
+      security:
+        - dispositivoBearer: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [metadata, image]
+              additionalProperties: false
+              properties:
+                metadata:
+                  $ref: '#/components/schemas/CaptureMetadata'
+                image:
+                  type: string
+                  contentMediaType: image/jpeg
+                  description: Bytes do JPEG. O SHA-256 deve coincidir com metadata.image.sha256.
+            encoding:
+              metadata:
+                contentType: application/json
+              image:
+                contentType: image/jpeg
+      responses:
+        '202':
+          description: Foto nova aceita; processing_state=received e duplicate=false.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoAck'
+              example:
+                photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7a
+                processing_state: received
+                duplicate: false
+        '200':
+          description: Duplicata (mesmo ID e digest); devolve o estado real e duplicate=true.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoAck'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '409': {$ref: '#/components/responses/Conflito'}
+        '413': {$ref: '#/components/responses/GrandeDemais'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/photos/{id}/status:
+    get:
+      tags: [dispositivo]
+      operationId: getPhotoStatus
+      summary: Consulta ids e estado de uma foto, sem o original.
+      description: Dispositivo proprietário ou usuário autorizado (R1 §3).
+      security:
+        - dispositivoBearer: []
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Estado atual da foto.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoStatus'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/occurrences:
+    get:
+      tags: [ocorrencias]
+      operationId: listOccurrences
+      summary: Lista ocorrências do tenant com filtros e cursor estável.
+      description: Papel autorizado e tenant; limite máximo 200; cursor estável (R1 §3).
+      security:
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/Bbox'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/OccurrenceStatus'
+        - $ref: '#/components/parameters/Department'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Página de ocorrências.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OccurrencePage'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/occurrences/{id}:
+    get:
+      tags: [ocorrencias]
+      operationId: getOccurrence
+      summary: Ficha da ocorrência, observações e histórico paginado.
+      description: >-
+        [PROPOSTA A2] o histórico é paginado pelos mesmos parâmetros limit e cursor; as
+        observações vêm inteiras nesta versão.
+      security:
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Ficha da ocorrência.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OccurrenceDetail'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/occurrences/{id}/events:
+    post:
+      tags: [ocorrencias]
+      operationId: postOccurrenceEvent
+      summary: Registra um evento humano sobre a ocorrência.
+      description: >-
+        Ação autorizada com expected_version, request_id, reason e campos permitidos; 409 em
+        concorrência (R1 §3). Se o request_id já foi registrado com o mesmo corpo, devolve o
+        evento existente sem incrementar a versão. Não existe alteração direta de status por
+        PATCH genérico. [PROPOSTA A2] evento novo responde 201 e repetição responde 200;
+        request_id repetido com corpo diferente responde 409; transição não permitida pela
+        máquina de estados responde 422.
+      security:
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HumanEventRequest'
+            example:
+              request_id: 4b0f6d5e-9c1a-4a57-8a44-0d3c1b2a7f10
+              expected_version: 3
+              action: confirmar
+              reason: Buraco visível na imagem tratada.
+              payload: {}
+      responses:
+        '201':
+          description: Evento registrado; a versão da ocorrência foi incrementada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OccurrenceEvent'
+        '200':
+          description: request_id já registrado com o mesmo corpo; devolve o evento existente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OccurrenceEvent'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '409': {$ref: '#/components/responses/Conflito'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/occurrences/{id}/evidence/{photo_id}:
+    get:
+      tags: [ocorrencias]
+      operationId: getOccurrenceEvidence
+      summary: Devolve URL assinada da imagem tratada, com expiração de 60 s.
+      description: >-
+        Valida vínculo, tenant, papel e a aprovação explícita da anonimização registrada no
+        artefato tratado (R1 §3). Nunca devolve o original. Foto sem vínculo com a ocorrência,
+        de outro tenant ou sem anonimização aprovada responde 404.
+      security:
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - name: photo_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: URL tratada temporária.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceLink'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '404': {$ref: '#/components/responses/NaoEncontrado'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/coverage:
+    get:
+      tags: [relatorios]
+      operationId: getCoverage
+      summary: Turnos e trajetos com qualidade; métricas por período e rota.
+      description: >-
+        O R1 §3 só define a semântica geral. [PROPOSTA A2] parâmetros e corpo abaixo são o mínimo
+        derivável das tabelas shifts e photos. Segmentos percorridos e lacunas (R1.1 §2) são
+        proposta de alteração de contrato e não estão neste schema.
+      security:
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - name: route_id
+          in: query
+          required: false
+          description: '[PROPOSTA A2] shifts.route_id existe no R1, mas não há tabela de rotas.'
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Cobertura do período.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoverageReport'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/day-list:
+    get:
+      tags: [relatorios]
+      operationId: getDayList
+      summary: Lista do dia por prioridade, departamento e proximidade configurada.
+      description: >-
+        Prioridade, departamento e ordenação por proximidade configurada (R1 §3). A origem da
+        proximidade é configuração do município ou da secretaria, não parâmetro do cliente.
+      security:
+        - usuarioBearer: []
+      parameters:
+        - $ref: '#/components/parameters/Department'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Página da lista do dia.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OccurrencePage'
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /v1/exports/occurrences.csv:
+    get:
+      tags: [relatorios]
+      operationId: exportOccurrencesCsv
+      summary: Exporta ocorrências em CSV, com auditoria e proteção contra fórmulas.
+      description: >-
+        Papel gestor ou auditor, filtros e auditoria, proteção contra fórmulas (R1 §3). Células
+        iniciadas por =, +, - ou @ são neutralizadas. Nenhuma referência a original nem URL
+        assinada no arquivo. [PROPOSTA A2] "gestor" foi lido como municipal_admin (R1 §5).
+      security:
+        - usuarioBearer: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/OccurrenceStatus'
+        - $ref: '#/components/parameters/Department'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Arquivo CSV em UTF-8.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401': {$ref: '#/components/responses/NaoAutenticado'}
+        '403': {$ref: '#/components/responses/Proibido'}
+        '422': {$ref: '#/components/responses/Invalido'}
+        '429': {$ref: '#/components/responses/LimiteDeTaxa'}
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+  /healthz:
+    get:
+      tags: [saude]
+      operationId: healthz
+      summary: Processo vivo. Sem dados pessoais e sem segredos.
+      security: []
+      responses:
+        '200':
+          description: Processo respondendo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+  /readyz:
+    get:
+      tags: [saude]
+      operationId: readyz
+      summary: Prontidão; testa banco e dependências essenciais.
+      security: []
+      responses:
+        '200':
+          description: Pronto para receber tráfego.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503': {$ref: '#/components/responses/Indisponivel'}
+
+components:
+  securitySchemes:
+    dispositivoBearer:
+      type: http
+      scheme: bearer
+      description: >-
+        Token curto emitido por POST /v1/device/token, restrito ao tenant e ao dispositivo.
+        Não dá acesso a rotas de usuário humano.
+    usuarioBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        JWT de usuário humano (Supabase Auth, R1 §5). A API valida issuer, audience, exp,
+        assinatura, MFA/AAL2 no piloto e membership ativa. Tenant e papel vêm da membership,
+        nunca de user_metadata nem de campo enviado pela interface.
+
+  parameters:
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Tamanho da página. Máximo 200 (R1 §3). [PROPOSTA A2] padrão 50.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Cursor opaco e estável, devolvido em next_cursor.
+      schema:
+        type: string
+        maxLength: 512
+    Bbox:
+      name: bbox
+      in: query
+      required: false
+      description: >-
+        [PROPOSTA A2] quatro números separados por vírgula na ordem
+        min_lon,min_lat,max_lon,max_lat (WGS84).
+      schema:
+        type: string
+        pattern: '^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3}$'
+      example: '-46.70,-23.60,-46.60,-23.50'
+    Department:
+      name: department
+      in: query
+      required: false
+      description: ID da secretaria.
+      schema:
+        type: string
+        format: uuid
+    From:
+      name: from
+      in: query
+      required: false
+      description: '[PROPOSTA A2] início do período, UTC.'
+      schema:
+        type: string
+        format: date-time
+    To:
+      name: to
+      in: query
+      required: false
+      description: '[PROPOSTA A2] fim do período, UTC.'
+      schema:
+        type: string
+        format: date-time
+
+  responses:
+    NaoAutenticado:
+      description: 401 — credencial ausente, inválida, expirada ou revogada.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Proibido:
+      description: 403 — autenticado, mas sem permissão para a ação.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NaoEncontrado:
+      description: 404 — objeto inexistente ou fora do escopo do tenant, dispositivo ou papel.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflito:
+      description: 409 — mesmo ID com conteúdo divergente, ou expected_version desatualizada.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    GrandeDemais:
+      description: 413 — corpo acima do limite.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Invalido:
+      description: 422 — schema ou conteúdo inválido.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    LimiteDeTaxa:
+      description: 429 — limite de requisições excedido.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Indisponivel:
+      description: 503 — indisponibilidade recuperável; o cliente pode tentar de novo.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+
+  schemas:
+    Error:
+      type: object
+      description: Formato único de erro. Sem caminhos, SQL ou dados pessoais (R1 §3).
+      required: [code, message, request_id]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: Código estável, legível por máquina.
+        message:
+          type: string
+        request_id:
+          type: string
+      example:
+        code: photo_digest_conflict
+        message: O identificador já existe com conteúdo diferente.
+        request_id: 7d1c2c0a-5b0e-4d0e-9d55-0a4c1f2e3b6a
+
+    Point:
+      type: object
+      required: [lat, lon]
+      additionalProperties: false
+      properties:
+        lat: {type: number, minimum: -90, maximum: 90}
+        lon: {type: number, minimum: -180, maximum: 180}
+
+    BoundingBox:
+      type: object
+      description: Caixa normalizada em [0,1], com x_min<x_max e y_min<y_max (validado no servidor).
+      required: [x_min, y_min, x_max, y_max]
+      additionalProperties: false
+      properties:
+        x_min: {type: number, minimum: 0, maximum: 1}
+        y_min: {type: number, minimum: 0, maximum: 1}
+        x_max: {type: number, minimum: 0, maximum: 1}
+        y_max: {type: number, minimum: 0, maximum: 1}
+
+    PhotoProcessingState:
+      type: string
+      description: Estados de foto do R1 §2. privacy_failed e failed são estados de erro com código.
+      enum: [received, sanitizing, sanitized, detecting, processed, privacy_failed, failed]
+
+    OccurrenceStatus:
+      type: string
+      description: Estados de ocorrência do R1 §2.
+      enum:
+        - candidate
+        - confirmed
+        - assigned
+        - in_progress
+        - repair_reported
+        - verified_closed
+        - rejected
+        - reopened
+
+    OccurrenceType:
+      type: string
+      description: >-
+        Classes do MVP: buraco e entulho (R1 R4). [PROPOSTA A2] códigos em inglês; a taxonomia
+        final é do A3 e do integrador.
+      enum: [pothole, debris]
+
+    DeviceEnrollRequest:
+      type: object
+      required: [enrollment_code]
+      additionalProperties: false
+      properties:
+        enrollment_code:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Código de uso único emitido por gestor.
+
+    DeviceEnrollResponse:
+      type: object
+      description: '[PROPOSTA A2] formato da identidade revogável; o R1 não define os campos.'
+      required: [device_public_id, device_key]
+      additionalProperties: false
+      properties:
+        device_public_id:
+          type: string
+        device_key:
+          type: string
+          description: Segredo do dispositivo, exibido uma única vez; o servidor guarda só key_hash.
+
+    DeviceTokenRequest:
+      type: object
+      description: '[PROPOSTA A2] forma de apresentar a credencial do dispositivo.'
+      required: [device_public_id, device_key]
+      additionalProperties: false
+      properties:
+        device_public_id: {type: string}
+        device_key: {type: string}
+
+    DeviceTokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      additionalProperties: false
+      properties:
+        access_token: {type: string}
+        token_type: {type: string, const: Bearer}
+        expires_in:
+          type: integer
+          minimum: 1
+          description: Segundos até expirar.
+
+    ShiftCreateRequest:
+      type: object
+      description: >-
+        Turno com UUID local, identidade do dispositivo (vem do token) e versão do perfil de
+        câmera (R1 §2, passo 1).
+      required: [shift_id, started_at, camera_profile]
+      additionalProperties: false
+      properties:
+        shift_id: {type: string, format: uuid}
+        started_at: {type: string, format: date-time}
+        camera_profile:
+          type: string
+          maxLength: 64
+          description: Mesmo identificador usado na metadata de captura.
+
+    ShiftCloseRequest:
+      type: object
+      required: [ended_at]
+      additionalProperties: false
+      properties:
+        ended_at: {type: string, format: date-time}
+
+    Shift:
+      type: object
+      required: [shift_id, state, started_at, ended_at]
+      additionalProperties: false
+      properties:
+        shift_id: {type: string, format: uuid}
+        state:
+          type: string
+          description: '[PROPOSTA A2] o R1 lista shifts.state sem enumerar valores.'
+          enum: [open, closed]
+        started_at: {type: string, format: date-time}
+        ended_at:
+          type: [string, 'null']
+          format: date-time
+
+    CaptureMetadata:
+      type: object
+      description: Metadata de captura conforme o exemplo sintético do R1 §3.
+      required:
+        - photo_id
+        - shift_id
+        - seq
+        - captured_at
+        - gps_at
+        - position
+        - speed_mps
+        - heading_deg
+        - camera_profile
+        - image
+      additionalProperties: false
+      properties:
+        photo_id: {type: string, format: uuid}
+        shift_id: {type: string, format: uuid}
+        seq: {type: integer, minimum: 0}
+        captured_at:
+          type: string
+          format: date-time
+          description: Instante do frame. Não é presumido igual ao do GPS.
+        gps_at: {type: string, format: date-time}
+        position:
+          type: object
+          required: [lat, lon, accuracy_m]
+          additionalProperties: false
+          properties:
+            lat: {type: number, minimum: -90, maximum: 90}
+            lon: {type: number, minimum: -180, maximum: 180}
+            accuracy_m: {type: number, minimum: 0}
+        speed_mps:
+          type: [number, 'null']
+          minimum: 0
+          description: '[PROPOSTA A2] aceita null quando o aparelho não informa.'
+        heading_deg:
+          type: [number, 'null']
+          minimum: 0
+          exclusiveMaximum: 360
+          description: '[PROPOSTA A2] aceita null quando o heading é inválido (R1 §4).'
+        camera_profile: {type: string, maxLength: 64}
+        image:
+          type: object
+          required: [width, height, sha256]
+          additionalProperties: false
+          properties:
+            width: {type: integer, minimum: 1}
+            height: {type: integer, minimum: 1}
+            sha256:
+              type: string
+              pattern: '^[0-9a-f]{64}$'
+      example:
+        photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7a
+        shift_id: e7ad652a-2197-48c3-ac65-7d91d5ce6911
+        seq: 42
+        captured_at: '2026-12-07T14:25:10.123Z'
+        gps_at: '2026-12-07T14:25:10.000Z'
+        position: {lat: -23.5505, lon: -46.6333, accuracy_m: 6.2}
+        speed_mps: 8.2
+        heading_deg: 125.0
+        camera_profile: front-fixed-v1
+        image:
+          width: 1920
+          height: 1080
+          sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+    PhotoAck:
+      type: object
+      required: [photo_id, processing_state, duplicate]
+      additionalProperties: false
+      properties:
+        photo_id: {type: string, format: uuid}
+        processing_state: {$ref: '#/components/schemas/PhotoProcessingState'}
+        duplicate: {type: boolean}
+
+    PhotoStatus:
+      type: object
+      description: Ids e estado, sem original, sem chave de objeto e sem URL.
+      required: [photo_id, shift_id, processing_state, error_code]
+      additionalProperties: false
+      properties:
+        photo_id: {type: string, format: uuid}
+        shift_id: {type: string, format: uuid}
+        processing_state: {$ref: '#/components/schemas/PhotoProcessingState'}
+        error_code:
+          type: [string, 'null']
+          description: Preenchido em privacy_failed e failed.
+
+    Occurrence:
+      type: object
+      required:
+        - id
+        - type
+        - status
+        - department_id
+        - estimate_point
+        - uncertainty_m
+        - priority
+        - priority_factors
+        - priority_version
+        - version
+        - first_seen_at
+        - last_seen_at
+        - assigned_to
+      additionalProperties: false
+      properties:
+        id: {type: string, format: uuid}
+        type: {$ref: '#/components/schemas/OccurrenceType'}
+        status: {$ref: '#/components/schemas/OccurrenceStatus'}
+        department_id:
+          type: [string, 'null']
+          format: uuid
+        estimate_point:
+          $ref: '#/components/schemas/Point'
+        uncertainty_m:
+          type: [number, 'null']
+          minimum: 0
+          description: Incerteza do ponto estimado, em metros; null significa desconhecida.
+        priority: {type: integer, minimum: 0, maximum: 100}
+        priority_factors:
+          type: object
+          description: Fatores e justificativa da prioridade; fator ausente aparece como desconhecido.
+        priority_version: {type: string}
+        version: {type: integer, minimum: 1}
+        first_seen_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        assigned_to:
+          type: [string, 'null']
+          format: uuid
+
+    OccurrencePage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items: {$ref: '#/components/schemas/Occurrence'}
+        next_cursor:
+          type: [string, 'null']
+          description: null quando não há próxima página.
+
+    Observation:
+      type: object
+      description: Vínculo entre ocorrência e detecção, com os dados imutáveis da detecção.
+      required:
+        - detection_id
+        - photo_id
+        - link_type
+        - linked_at
+        - class_code
+        - confidence
+        - bbox
+        - candidate_point
+        - uncertainty_m
+        - quality_flags
+        - model_version_id
+      additionalProperties: false
+      properties:
+        detection_id: {type: string, format: uuid}
+        photo_id: {type: string, format: uuid}
+        link_type:
+          type: string
+          description: O R1 não enumera os valores; decisão em aberto.
+        linked_at: {type: string, format: date-time}
+        class_code: {$ref: '#/components/schemas/OccurrenceType'}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        bbox: {$ref: '#/components/schemas/BoundingBox'}
+        candidate_point:
+          oneOf:
+            - $ref: '#/components/schemas/Point'
+            - type: 'null'
+        uncertainty_m:
+          type: [number, 'null']
+          minimum: 0
+        quality_flags:
+          type: array
+          items: {type: string}
+        model_version_id: {type: string, format: uuid}
+
+    OccurrenceEvent:
+      type: object
+      description: Evento append-only com versão e ator (R1 §2 e tabela occurrence_events).
+      required: [id, occurrence_id, event_type, actor_type, actor_id, reason, request_id, version, timestamp]
+      additionalProperties: false
+      properties:
+        id: {type: string, format: uuid}
+        occurrence_id: {type: string, format: uuid}
+        event_type:
+          type: string
+          description: Ações humanas do R1 e eventos de sistema; lista final em aberto.
+        actor_type:
+          type: string
+          enum: [user, device, worker]
+        actor_id:
+          type: [string, 'null']
+        before:
+          type: [object, 'null']
+        after:
+          type: [object, 'null']
+        reason:
+          type: [string, 'null']
+        request_id:
+          type: [string, 'null']
+        version: {type: integer, minimum: 1}
+        timestamp: {type: string, format: date-time}
+
+    OccurrenceDetail:
+      type: object
+      required: [occurrence, observations, history]
+      additionalProperties: false
+      properties:
+        occurrence: {$ref: '#/components/schemas/Occurrence'}
+        observations:
+          type: array
+          items: {$ref: '#/components/schemas/Observation'}
+        history:
+          type: object
+          required: [items, next_cursor]
+          additionalProperties: false
+          properties:
+            items:
+              type: array
+              maxItems: 200
+              items: {$ref: '#/components/schemas/OccurrenceEvent'}
+            next_cursor:
+              type: [string, 'null']
+
+    HumanEventBase:
+      type: object
+      description: >-
+        Evento humano do R1 §3: {request_id, expected_version, action, reason, payload}.
+        O payload depende da ação e é validado por ação.
+      required: [request_id, expected_version, action, reason, payload]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: '[PROPOSTA A2] UUID gerado pelo cliente; chave de idempotência.'
+        expected_version:
+          type: integer
+          minimum: 1
+        action:
+          type: string
+          enum: [confirmar, corrigir, atribuir, reportar_reparo, verificar, reabrir, unir, separar]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        payload:
+          type: object
+
+    HumanEventRequest:
+      description: >-
+        Uma variante por ação do R1. Os campos de cada payload são [PROPOSTA A2]: o R1 exige
+        payload validado e campos autorizados, mas não os lista.
+      oneOf:
+        - $ref: '#/components/schemas/EventoConfirmar'
+        - $ref: '#/components/schemas/EventoCorrigir'
+        - $ref: '#/components/schemas/EventoAtribuir'
+        - $ref: '#/components/schemas/EventoReportarReparo'
+        - $ref: '#/components/schemas/EventoVerificar'
+        - $ref: '#/components/schemas/EventoReabrir'
+        - $ref: '#/components/schemas/EventoUnir'
+        - $ref: '#/components/schemas/EventoSeparar'
+      discriminator:
+        propertyName: action
+        mapping:
+          confirmar: '#/components/schemas/EventoConfirmar'
+          corrigir: '#/components/schemas/EventoCorrigir'
+          atribuir: '#/components/schemas/EventoAtribuir'
+          reportar_reparo: '#/components/schemas/EventoReportarReparo'
+          verificar: '#/components/schemas/EventoVerificar'
+          reabrir: '#/components/schemas/EventoReabrir'
+          unir: '#/components/schemas/EventoUnir'
+          separar: '#/components/schemas/EventoSeparar'
+
+    EventoConfirmar:
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: confirmar}
+            payload:
+              type: object
+              additionalProperties: false
+              properties:
+                department_id: {type: string, format: uuid}
+      unevaluatedProperties: false
+
+    EventoCorrigir:
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: corrigir}
+            payload:
+              type: object
+              description: Corrige ponto no mapa (R1 R5), tipo ou secretaria. Ao menos um campo.
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                estimate_point: {$ref: '#/components/schemas/Point'}
+                type: {$ref: '#/components/schemas/OccurrenceType'}
+                department_id: {type: string, format: uuid}
+      unevaluatedProperties: false
+
+    EventoAtribuir:
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: atribuir}
+            payload:
+              type: object
+              additionalProperties: false
+              required: [assigned_to]
+              properties:
+                assigned_to:
+                  type: string
+                  format: uuid
+                  description: Usuário com membership ativa no mesmo tenant.
+                department_id: {type: string, format: uuid}
+      unevaluatedProperties: false
+
+    EventoReportarReparo:
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: reportar_reparo}
+            payload:
+              type: object
+              additionalProperties: false
+              properties:
+                evidence_photo_id:
+                  type: string
+                  format: uuid
+                  description: Foto tratada já existente no tenant.
+      unevaluatedProperties: false
+
+    EventoVerificar:
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: verificar}
+            payload:
+              type: object
+              description: Sem evidência posterior adequada, a verificação é recusada (R1 T06).
+              additionalProperties: false
+              required: [evidence_photo_id]
+              properties:
+                evidence_photo_id: {type: string, format: uuid}
+      unevaluatedProperties: false
+
+    EventoReabrir:
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: reabrir}
+            payload:
+              type: object
+              description: Reabertura registra nova evidência e nova versão (R1 §4).
+              additionalProperties: false
+              required: [evidence_photo_id]
+              properties:
+                evidence_photo_id: {type: string, format: uuid}
+      unevaluatedProperties: false
+
+    EventoUnir:
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: unir}
+            payload:
+              type: object
+              description: Une outras ocorrências do mesmo tenant a esta, preservando eventos e vínculos.
+              additionalProperties: false
+              required: [source_occurrence_ids]
+              properties:
+                source_occurrence_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  uniqueItems: true
+                  items: {type: string, format: uuid}
+      unevaluatedProperties: false
+
+    EventoSeparar:
+      allOf:
+        - $ref: '#/components/schemas/HumanEventBase'
+        - type: object
+          properties:
+            action: {const: separar}
+            payload:
+              type: object
+              description: Move as detecções indicadas para uma nova ocorrência, preservando o histórico.
+              additionalProperties: false
+              required: [detection_ids]
+              properties:
+                detection_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  uniqueItems: true
+                  items: {type: string, format: uuid}
+      unevaluatedProperties: false
+
+    EvidenceLink:
+      type: object
+      required: [photo_id, url, expires_at]
+      additionalProperties: false
+      properties:
+        photo_id: {type: string, format: uuid}
+        url:
+          type: string
+          format: uri
+          description: URL assinada do JPEG tratado. Nunca aponta para o bucket de quarentena.
+        expires_at:
+          type: string
+          format: date-time
+          description: 60 s após a emissão.
+
+    CoverageShift:
+      type: object
+      description: '[PROPOSTA A2] contagens deriváveis de shifts e photos.'
+      required: [shift_id, device_id, route_id, started_at, ended_at, photos_received, photos_processed, photos_failed]
+      additionalProperties: false
+      properties:
+        shift_id: {type: string, format: uuid}
+        device_id: {type: string, format: uuid}
+        route_id:
+          type: [string, 'null']
+          format: uuid
+        started_at: {type: string, format: date-time}
+        ended_at:
+          type: [string, 'null']
+          format: date-time
+        photos_received: {type: integer, minimum: 0}
+        photos_processed: {type: integer, minimum: 0}
+        photos_failed:
+          type: integer
+          minimum: 0
+          description: Soma de privacy_failed e failed.
+
+    CoverageReport:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items: {$ref: '#/components/schemas/CoverageShift'}
+        next_cursor:
+          type: [string, 'null']
+
+    Health:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok]
