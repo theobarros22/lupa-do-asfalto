@@ -5,7 +5,7 @@
 - **Status:** PROPOSTA, não congelada (Gate 0 pendente)
 - **Data:** 2026-12-22
 - **Commit base:** bad80f6
-- **Revisão:** 2026-12-22, corrigida pela [revisão cruzada](../../reports/t00/revisao-cruzada-t00.md) (A1-1 a A1-6) e pelo [ADR-0002](../../adr/ADR-0002-decisoes-de-contrato-para-t01.md), que prevalece sobre este documento
+- **Revisão:** 2026-12-22, corrigida pela [revisão cruzada](../../reports/t00/revisao-cruzada-t00.md) (A1-1 a A1-6) e pelo [ADR-0002](../../adr/ADR-0002-decisoes-de-contrato-para-t01.md), que prevalece sobre este documento; segunda correção no mesmo dia, pela seção 7 do ADR (E-05, E-09, E-10, E-11)
 
 Especificação para revisão do integrador. Nenhum código de produto, aparelho, ensaio de rua ou medição existe nesta data. Todo número abaixo vem do R1/R1.1 (citado), de fonte citada, ou está rotulado **proposta** ou **a medir**. Referências: [R1](../../superpowers/plans/lupa-do-asfalto-r1.md), [R1.1](../../superpowers/plans/lupa-do-asfalto-integracao-referencias-r1.md), [handoff](../../superpowers/plans/lupa-do-asfalto-handoff-r1.md).
 
@@ -93,7 +93,7 @@ Módulo Kotlin puro, sem dependência do Android (R1 T02): `DistanceGate(receive
 
 ### 3.1 Entradas e configuração
 
-- `receivedFix`: latitude, longitude, precisão horizontal (m), velocidade (m/s), instante monotônico do fix. O heading não entra no gate: segue como metadado da foto (§7.1) e sua ausência não invalida o fix.
+- `receivedFix`: ausente, ou latitude, longitude, precisão horizontal (m), velocidade (m/s), instante monotônico do fix. O heading não entra no gate: segue como metadado da foto (§7.1) e sua ausência não invalida o fix.
 - `lastCapture`: posição do fix da última captura **válida** do turno, ou ausente.
 - `agora`: instante monotônico da avaliação, injetado (permite teste determinístico).
 - `config` (valores iniciais do R1 §4): distância mínima 20 m, velocidade mínima 5 km/h, definida no código como `5.0 / 3.6` m/s em `Double`, sem constante arredondada, precisão máxima 15 m, idade máxima do fix 2 s. Não há tolerância de distância (ADR-0002 D-19). Proposta: raio terrestre R = 6 371 008,8 m.
@@ -104,6 +104,7 @@ Avaliar na ordem; a primeira condição atendida encerra. São três decisões: 
 
 | Ordem | Condição | Decisão | Motivo |
 |---|---|---|---|
+| 0 | `receivedFix` ausente | descartar | `sem_fix` |
 | 1 | Latitude/longitude fora de faixa, valor não finito, ou precisão/velocidade ausente ou negativa | descartar | `fix_invalido` |
 | 2 | `agora − instante_do_fix` > 2 s (ou negativo) | descartar | `fix_velho` |
 | 3 | precisão > 15 m | descartar | `precisao_baixa` |
@@ -112,18 +113,23 @@ Avaliar na ordem; a primeira condição atendida encerra. São três decisões: 
 | 6 | não há `lastCapture` | capturar | `primeira_do_turno` |
 | 7 | caso contrário (distância ≥ 20 m) | capturar | `distancia_ok` |
 
-`primeira_do_turno` e `distancia_ok` são rótulos locais de captura, não motivos de descarte. A lista de `discard_counts` é fechada (ADR-0002 D-11):
+`primeira_do_turno` e `distancia_ok` são rótulos locais de captura, não motivos de descarte. A lista de `discard_counts` é fechada, com oito motivos (ADR-0002 D-11 e E-09):
 
 | Motivo | Onde é contado |
 |---|---|
-| `fix_invalido`, `fix_velho`, `precisao_baixa`, `velocidade_baixa` | no gate, regra acima |
+| `sem_fix`, `fix_invalido`, `precisao_baixa`, `velocidade_baixa` | no gate, regra acima |
+| `fix_velho` | no gate, ou na exposição da imagem quando `fix_age_ms` > 2000 |
 | `qualidade_imagem` | depois da captura, antes de entrar na fila; critério e limiar **a medir** na bancada |
 | `sem_espaco` | falha de escrita ou teto de spool atingido |
 | `camera_indisponivel` | câmera ocupada, interrompida ou com erro no disparo |
 
-Os três últimos contam um descarte por decisão `capturar` que não virou foto na fila (proposta).
+**Unidade de contagem (E-09).** Os contadores somam avaliações do gate, no máximo uma por segundo, não eventos de GPS. Cada avaliação soma no máximo um motivo, inclusive quando decide `capturar` e a foto é descartada depois.
 
-Limites inclusivos a favor da captura: idade = 2,000 s, precisão = 15,0 m, velocidade = 5 km/h e distância = 20 m passam. A idade usa relógio monotônico, nunca o relógio de parede (um relógio errado não deve afetar o gate). `lastCapture` só é atualizado quando o JPEG e o registro da fila foram persistidos; uma captura que falha ou é recusada por qualidade não move a referência.
+**Quando avaliar (proposta).** Um relógio monotônico de 1 s dispara a verificação. Se há fix ainda não avaliado, usa o mais recente. Se não há e o último tem até 2 s, não avalia. Se não há e o último passou de 2 s, ou nunca houve fix no turno, avalia com `receivedFix` ausente e conta `sem_fix`. Assim, `fix_velho` fica para o fix que chega atrasado ou envelhece até a exposição, e `sem_fix`, para a perda de sinal.
+
+**Idade na exposição (E-10).** `fix_age_ms` é o instante monotônico da exposição menos o do fix. Acima de 2000 ms, a foto não entra na fila, o arquivo temporário é apagado e conta `fix_velho`. Com exatamente 2000 ms, é aceita.
+
+Limites inclusivos a favor da captura: idade = 2,000 s, precisão = 15,0 m, velocidade = 5 km/h e distância = 20 m passam. A idade usa relógio monotônico, nunca o relógio de parede (um relógio errado não deve afetar o gate). `lastCapture` só é atualizado quando o JPEG e o registro da fila foram persistidos; uma captura que falha ou é descartada depois do disparo (qualidade ou idade do fix) não move a referência.
 
 ### 3.3 Pares de coordenadas sintéticas
 
@@ -171,8 +177,12 @@ Salvo indicação, o fix tem precisão 6,2 m, velocidade 8,2 m/s (valores do exe
 | DG19 | origem | 21 m N | velocidade exatamente `5.0 / 3.6` m/s, em `Double` | capturar (limiar inclusivo) |
 | DG20 | — | distância injetada no comparador, sem coordenadas | 20,0 m; maior `Double` abaixo de 20,0 | capturar; aguardar |
 | DG21 | origem | 19 m N | velocidade 0 | aguardar, `velocidade_baixa` não incrementa |
+| DG22 | origem | 21 m N | idade 1,900 s no gate; exposição 0,200 s depois | gate decide capturar; `fix_age_ms` = 2100; foto descartada, `fix_velho` +1, `lastCapture` continua na origem |
+| DG23 | origem | 21 m N | idade 1,900 s no gate; exposição 0,100 s depois | `fix_age_ms` = 2000; foto aceita |
+| DG24 | origem | ausente por 5 avaliações seguidas, uma por segundo | — | descartar nas cinco, `sem_fix` = 5 |
+| DG25 | origem | 5 fixes no mesmo segundo, todos com precisão 30 m | — | uma avaliação, `precisao_baixa` = 1 |
 
-DG16 e DG17 exercitam o gate junto com quem atualiza `lastCapture`. No DG19, o teste usa a mesma constante da configuração: 5/3,6 convertido para `Float` e de volta dá 1,38888884 m/s, abaixo do limiar em `Double`.
+DG16, DG17 e DG22 a DG25 exercitam o gate junto com quem o chama e atualiza `lastCapture`, com relógio injetado. No DG19, o teste usa a mesma constante da configuração: 5/3,6 convertido para `Float` e de volta dá 1,38888884 m/s, abaixo do limiar em `Double`.
 
 ## 4. Matriz de ensaio de T02
 
@@ -189,22 +199,24 @@ DG16 e DG17 exercitam o gate junto com quem atualiza `lastCapture`. No DG19, o t
 | E07 | Teto de spool | Teto configurado em valor baixo para o ensaio | Capturar até o teto, sem rede | Captura pausa e alerta ao atingir o teto; retoma após ACKs liberarem espaço | Tamanho do spool; instantes de pausa e retomada; contador `sem_espaco` | Não |
 | E08 | Câmera interrompida | Turno ativo | Abrir outro app de câmera ou receber chamada | Erro registrado com motivo; sem JPEG corrompido; captura retoma ou pede ação explícita | Contador `camera_indisponivel`; integridade dos JPEG | Sim |
 | E09 | Permissão de câmera revogada | Turno ativo | Revogar nas configurações | Turno encerra de forma limpa; estado visível; fila preservada; retomada só com nova concessão e toque | Tela de estado; contagem da fila | Sim |
-| E10 | Permissão de localização revogada ou GPS desligado | Turno ativo | Revogar ou desligar a localização | Sem captura sem fix válido; fix recebido e recusado conta pelo motivo; ausência total de fix não tem motivo na lista do ADR-0002 (ver §7.3) e aparece como lacuna de cobertura; fila preservada | Contadores por motivo; estado na tela | Sim |
+| E10 | Permissão de localização revogada ou GPS desligado | Turno ativo | Revogar ou desligar a localização | Sem captura sem fix válido; fix recebido e recusado conta pelo motivo; ausência de fix conta `sem_fix`, no máximo um por segundo; fila preservada | Contadores por motivo; estado na tela | Sim |
 | E11 | Bloqueio de tela | Turno ativo | Bloquear a tela por período **a definir** | Captura continua com notificação persistente; taxa de captura comparável à de tela ligada | Série temporal de capturas | Sim |
 | E12 | Superaquecimento | Aparelho no suporte, carregando, ambiente quente | Turno longo | Alerta ao operador; pausa controlada se o sistema limitar a câmera; sem perda da fila | Temperatura e estado térmico no tempo; contador de pausas | Sim |
 | E13 | Relógio de parede errado | Relógio adiantado/atrasado manualmente | Capturar e enviar | Gate não é afetado (relógio monotônico); `captured_at` e `gps_at` enviados como lidos; `fix_age_ms` correto, por vir do relógio monotônico; servidor aplica sua tolerância; rejeição não apaga o item | Metadados enviados; resposta do servidor | Sim |
 | E14 | Token expirado (401 `token_expired`) | Servidor simulado responde 401 `token_expired`; renovação disponível | Enviar | App renova em `/v1/device/token` e reenvia com o mesmo `photo_id`; não pede novo cadastro; nenhum JPEG apagado. Se a renovação falhar por rede ou 503, item segue `pending` com backoff | Ordem das requisições; contagem da fila | Não |
-| E21 | Dispositivo revogado (401 `device_revoked`) | Servidor simulado responde com esse código no envio ou na renovação | Enviar | Envio para, sem tentar renovar em laço; itens ficam `pending`; app pede novo cadastro; nenhum JPEG apagado | Contagem da fila; estado na tela | Não |
-| E22 | Credencial inválida (401 `credential_invalid`) | Servidor simulado responde com esse código no envio ou na renovação | Enviar | Igual ao E21 | Contagem da fila; estado na tela | Não |
+| E21 | Dispositivo revogado (401 `device_revoked`) | Servidor simulado responde com esse código no envio ou na renovação | Com turno ativo, enviar; depois avançar o relógio injetado além do prazo do spool | Captura e envio param, sem tentar renovar em laço; app mostra o bloqueio e pede novo cadastro; fotos retidas ficam até o prazo do spool e então são apagadas, com contagem local registrada. Prazo proposto: 7 dias, a confirmar (ADR-0002 E-05) | Capturas depois do 401 = 0; contagem da fila antes e depois do prazo; estado na tela | Não |
+| E22 | Credencial inválida (401 `credential_invalid`) | Servidor simulado responde com esse código no envio ou na renovação | Enviar | Envio para, sem tentar renovar em laço; itens ficam `pending`; app pede novo cadastro; nenhum JPEG apagado por causa do erro | Contagem da fila; estado na tela | Não |
 | E15 | 503 | Servidor simulado responde 503 | Enviar | Nova tentativa com backoff; mesmo `photo_id` | Instantes das tentativas | Não |
 | E16 | Timeout depois da gravação remota | Servidor grava e não responde | Enviar; reenviar | Reenvio recebe 200 duplicado; item vira `acked`; uma só foto no servidor | Registros do servidor simulado | Não |
 | E17 | 200 duplicado | Item já existe no servidor | Reenviar | Tratado como ACK; arquivo local liberado só depois | Estado do item | Não |
 | E18 | 409 conflito | Mesmo `photo_id`, digest diferente | Enviar | Item vai a estado terminal local visível, sem repetição infinita e sem apagar o JPEG em silêncio (ver P3) | Estado do item; contador | Não |
-| E19 | Encerrar turno com fila pendente | Itens `pending` | Encerrar; religar rede | `close` leva `discard_counts` só com os sete motivos da §3.2; `close` pode chegar antes das fotos; uploads do turno continuam aceitos (R1 §3) | Ordem das requisições; corpo do `close` | Não |
+| E19 | Encerrar turno com fila pendente | Itens `pending` | Encerrar; religar rede | `close` leva `discard_counts` só com os oito motivos da §3.2; `close` pode chegar antes das fotos; uploads do turno continuam aceitos (R1 §3) | Ordem das requisições; corpo do `close` | Não |
 | E20 | Bateria, temperatura e volume | Kit montado | Turno de duração **a definir** | Sem critério de aceite ainda: só medição | Bateria (%), temperatura, bytes/foto, fotos/km | Sim |
 | E23 | Imagem recusada por qualidade | Avaliador de qualidade substituído por um que recusa | Capturar | Item não entra na fila; `qualidade_imagem` incrementa; `lastCapture` não muda | Contador; estado da fila | Não |
 
-Contadores de órfãos (E04), pausas (E12) e conflitos (E18) são diagnóstico local do aparelho e não entram em `discard_counts`.
+No E21, o aparelho sem rede só descobre a revogação no contato seguinte com a API; até lá, a captura continua.
+
+Contadores de órfãos (E04), pausas (E12), conflitos (E18) e exclusões por revogação (E21) são diagnóstico local do aparelho e não entram em `discard_counts`.
 
 Critério geral (R1 §9): 0 perdas de itens confirmados e 0 duplicatas para os mesmos IDs. Em todo cenário, comparar a lista de `photo_id` e SHA-256 do aparelho com a do servidor simulado.
 
@@ -214,7 +226,7 @@ Critério geral (R1 §9): 0 perdas de itens confirmados e 0 duplicatas para os m
 
 ### 5.1 Limite aritmético a confirmar
 
-O gate só decide quando chega um fix. Se o fix chegar a 1 por segundo (hipótese, taxa real **a medir**), o espaçamento mínimo possível é velocidade × 1 s:
+O gate só decide capturar com fix novo e avalia no máximo uma vez por segundo (ADR-0002 E-09), então fix mais frequente não reduz o espaçamento. Se o fix chegar a 1 por segundo (hipótese, taxa real **a medir**), o espaçamento mínimo possível é velocidade × 1 s:
 
 | Espaçamento | Velocidade máxima que ainda atinge o espaçamento com 1 fix/s |
 |---:|---:|
@@ -248,9 +260,10 @@ O gate só decide quando chega um fix. Se o fix chegar a 1 por segundo (hipótes
 | Captura elegível | Fix para o qual a regra da §3.2 decide "capturar" |
 | Taxa de captura | elegíveis com JPEG e registro persistidos ÷ elegíveis. **Meta proposta ≥ 95%** (R1 §9) |
 | Taxa de entrega | elegíveis com ACK do servidor ÷ elegíveis. **Meta proposta ≥ 95%** (R1.1 §5) |
-| Descarte por motivo | Contagem e proporção de cada um dos sete motivos da §3.2; `aguardar` não entra |
+| Descarte por motivo | Contagem e proporção de cada um dos oito motivos da §3.2; `aguardar` não entra |
 | Cobertura | Derivada dos pontos das fotos (ADR-0002 D-11), sem tabela de segmentos na v1: soma dos trechos com captura ÷ comprimento da rota; listar lacunas maiores que o dobro do espaçamento (proposta) |
-| Correlação de tempo | Distribuição de `captured_at` − `gps_at`; itens acima de 2 s listados; mesma distribuição para `fix_age_ms` |
+| Correlação de tempo | Distribuição de `captured_at` − `gps_at`; itens acima de 2 s listados; distribuição de `fix_age_ms`, que em foto aceita não passa de 2000 |
+| Precisão entre 8 e 15 m | Fotos aceitas nessa faixa ÷ fotos aceitas. Vão a revisão, sem associação automática; se a proporção for alta, o limite muda (ADR-0002 E-11) |
 | Perdas e duplicatas | Diferença entre lista do aparelho e do servidor; **meta proposta: 0 e 0** |
 
 O relatório mostra numerador e denominador de cada taxa. A taxa de captura não mede cobertura: um trecho inteiro sem fix válido não gera elegíveis e só aparece no indicador de cobertura e nos contadores de descarte.
@@ -278,12 +291,12 @@ O serviço de upload do KartaView é citado no R1.1, mas o arquivo não está en
 | Objeto | Campo | Motivo |
 |---|---|---|
 | Dispositivo | `device_id`/`public_id` devolvido no cadastro; formato e validade do código de uso único | Tela de cadastro e armazenamento no Keystore |
-| Dispositivo | Validade do token curto (**aberta**). Diferenciação do 401 **respondida** por D-13: `token_expired` renova; `device_revoked` e `credential_invalid` pedem novo cadastro | E14, E21, E22 |
+| Dispositivo | Validade do token curto (**aberta**). Diferenciação do 401 **respondida** por D-13: `token_expired` renova; `device_revoked` e `credential_invalid` pedem novo cadastro; revogação vale na requisição seguinte e também para a captura (E-05) | E14, E21, E22 |
 | Dispositivo | `camera_profile` atribuído e sua versão; configuração remota do gate (distância, velocidade, precisão, idade, teto de spool) ou ausência dela | Config do `DistanceGate` e auditoria |
 | Turno | `shift_id` gerado no aparelho; `started_at`; `app_version` (**respondido**: vai no turno, D-12); `camera_profile` vigente | R1 §2 passo 1 |
 | Turno | Corpo de `POST /v1/shifts/{id}/close`: `ended_at` e `discard_counts` com a lista fechada da §3.2 (**respondido** por D-11). Total de fotos: o ADR não prevê o campo (**aberta**) | R1 §4 e R1.1 §4 pedem contadores |
 | Foto | `photo_id`, `shift_id`, `seq`, `captured_at`, `gps_at`, posição, `accuracy_m`, `speed_mps`, `heading_deg`, `camera_profile`, largura, altura, `sha256` | Já no exemplo do R1 §3 |
-| Foto | `fix_age_ms`, opcional, no lugar do instante monotônico (**respondido** por D-12). Fonte do fix, que o R1 §4 manda registrar: `heading_source` cobre só o heading (**aberta**) | Correção da posição por D-20 |
+| Foto | `fix_age_ms`, opcional no contrato e sempre enviado pelo app, medido na exposição, no lugar do instante monotônico (**respondido** por D-12 e E-10). Fonte do fix, que o R1 §4 manda registrar: `heading_source` cobre só o heading (**aberta**) | Correção da posição por D-20 |
 | Foto | `heading_deg` ausente vai nulo, nunca 0; `heading_accuracy_deg` e `heading_source` (`gnss`, `bussola`) opcionais (**respondido** por D-12). `speed_mps` sempre existe em foto capturada, porque o gate recusa fix sem velocidade | Sem heading válido, D-20 soma a defasagem à incerteza |
 | Foto | Nome das partes do multipart, ordem, e onde vai o digest | Cliente de envio |
 | Foto | Tolerância de relógio do servidor e código de erro para rejeição por horário | E13 |
@@ -292,24 +305,28 @@ O serviço de upload do KartaView é citado no R1.1, mas o arquivo não está en
 
 ### 7.2 Perguntas ao integrador
 
-O ADR-0002 respondeu **P4**. As demais (P1, P2, P3, P5, P6, P7, P8, P9 e P10) seguem abertas.
+O ADR-0002 respondeu **P4** e, em parte, **P6**. As demais (P1, P2, P3, P5, P7, P8, P9 e P10) seguem abertas.
 
 - **P1. [ABERTA]** O Gate 0 autoriza compra ou empréstimo de um aparelho para a bancada da §5.2 (sem rua), ou isso também espera a aprovação comercial?
 - **P2. [ABERTA]** Na primeira foto do turno (sem `lastCapture`), capturar assim que o fix for válido, como proposto em DG01?
 - **P3. [ABERTA]** Item recusado de forma terminal (409, 413, 422): manter no aparelho até quando e quem autoriza a exclusão? O R1 proíbe apagar em silêncio item em fila e só define os estados `pending`/`uploading`/`acked`.
 - **P4. [RESPONDIDA, D-19]** A tolerância ε = 0,05 m dentro do gate é aceitável, ou a tolerância deve existir só no teste? Resposta: só no teste; o gate é `distância >= 20 m`.
 - **P5. [ABERTA]** Sincronização só em Wi-Fi (R1 R2) é definitiva para o piloto? Os veículos voltam a uma garagem com Wi-Fi? O R1 §4 manda testar "Wi-Fi/4G" sem dizer se 4G pode enviar.
-- **P6. [ABERTA]** Prazo máximo de permanência de uma foto no spool do aparelho (R1 §5 diz "prazo e limite operacionais definidos", sem valor).
+- **P6. [PARCIAL, E-05]** Prazo máximo de permanência de uma foto no spool do aparelho (R1 §5 diz "prazo e limite operacionais definidos", sem valor). O ADR propõe 7 dias, a confirmar. Falta dizer desde quando o prazo corre e se, fora da revogação, item não enviado também é apagado ao vencer.
 - **P7. [ABERTA]** Se a taxa de fix medida confirmar a §5.1, aceita-se que 5 m e 10 m sejam avaliados só por reamostragem da captura densa?
 - **P8. [ABERTA]** Qual denominador vale para os 95%: capturas persistidas (R1 §9) ou persistidas e enviadas (R1.1 §5)? A §5.3 reporta os dois.
 - **P9. [ABERTA]** Texto do aviso de captura e responsável por aprová-lo (controlador/jurídico).
 - **P10. [ABERTA]** Tipo de veículo e tensão elétrica da frota-alvo, para fechar os critérios de energia e suporte.
 
-### 7.3 Lacunas do ADR-0002 vistas pelo A1
+### 7.3 Lacunas do ADR-0002 vistas pelo A1 — RESOLVIDAS
 
-- **Ausência de fix (D-11).** Nenhum dos sete motivos cobre GPS desligado ou túnel sem fix algum. O gate só avalia quando chega um fix, então esse intervalo não é contado.
-- **Unidade de contagem (D-11).** O ADR não diz se o contador soma fixes ou eventos. Este documento assume um por avaliação (proposta); com o veículo parado antes da primeira foto, `velocidade_baixa` cresce a cada fix.
-- **Instante de `fix_age_ms` (D-12, D-20).** O ADR não diz em que momento a idade é medida. Proposta: no disparo da câmera, não na avaliação do gate. O valor pode então passar de 2 s por causa da latência do disparo; falta decidir se essa foto é aceita.
-- **Precisão de 15 m e incerteza de 8 m (D-20).** Se a precisão horizontal entrar na incerteza, foto com precisão entre 8 e 15 m passa no gate, mas nunca se associa automaticamente. A carga de revisão está **a medir**.
+Respondidas na seção 7 do ADR-0002 e incorporadas acima.
+
+| Lacuna | Resposta | Onde |
+|---|---|---|
+| Ausência de fix sem motivo | E-09: motivo `sem_fix` | §3.2, DG24, E10 |
+| Unidade de contagem | E-09: avaliações do gate, no máximo uma por segundo | §3.2, DG25 |
+| Instante de `fix_age_ms` | E-10: na exposição; acima de 2 s, descarte como `fix_velho` | §3.2, DG22, DG23 |
+| Precisão de 15 m contra incerteza de 8 m | E-11: mantido de propósito; entre 8 e 15 m vai a revisão, proporção medida no T02 | §5.3 |
 
 D-21 não muda a captura: a evidência de reparo na v1 vem de nova passagem do dispositivo, pelo mesmo gate e pela mesma fila. O app não terá envio de foto avulsa.
