@@ -90,3 +90,13 @@ git pull --ff-only
 ```
 
 Próximo passo do integrador, depois da resposta do Theo ao item 8.1: registrar em ADR as decisões das 21 divergências, mandar os agentes corrigirem os defeitos abertos e, se houver autorização, abrir o T01.
+
+## 10. Commit recebido durante o T00
+
+Em 2026-12-22, às 22:07, o Theo publicou em `main` o commit b474da7 ("Base de avaliação R1.2"): cinco históricos de treino, 39 gráficos, lista de 18 pares visuais e dez casos sintéticos, em `benchmarks/reference/`. O integrador mesclou esse commit sem alterá-lo. Ele **não passou por revisão** neste T00.
+
+Pontos a conferir antes de usar esse material:
+
+- Os 39 gráficos e os CSVs são cópias de arquivos de dois repositórios do Hugging Face cuja licença está marcada como divergente no inventário do A3. A redistribuição precisa entrar no parecer jurídico. O repositório é privado, o que limita o risco por ora.
+- O A3 não conseguiu identificar qual modelo as pastas `val`, `val-2` e `val-3` avaliam.
+- Os dez casos sintéticos de `contract-cases.json` são próprios do projeto e podem ser usados em T01 sem restrição de licença. Falta confrontá-los com a fixture ouro proposta pelo A3.
