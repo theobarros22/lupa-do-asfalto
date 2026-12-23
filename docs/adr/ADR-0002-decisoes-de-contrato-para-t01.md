@@ -149,3 +149,17 @@ O A2 executou o desenho da seção 5 em PostgreSQL 16.16 com PostGIS 3.4, em ban
 - **Backup:** `pg_dump` pelo dono falha com `FORCE RLS`. O papel de backup, com `BYPASSRLS` e credencial própria, é exceção a definir no T01.
 - **Aceitos:** `severity` obrigatório em `confirmar`; `expected_detection_count` em `resolve`; prazo gravado de 23 h, com margem para cumprir 24 h; sem horário por ponto e sem dispositivo em `/v1/coverage`.
 - **Pendências do T01:** as listadas no §9 do documento de schema do A2.
+
+## 10. Precedência e fronteira do congelamento
+
+Resultado da reanálise cruzada final. **Em conflito entre seções, vale a de número maior.**
+
+| ID | Decisão |
+| --- | --- |
+| G-01 | Papel `lupa_provision`, usado só por comando administrativo, nunca pela API: grava `municipalities`, `departments`, `memberships` e `camera_profiles`, sempre com o município definido na transação. Sem ele, nenhum papel conseguia criar um município. |
+| G-02 | Perfil de câmera: `code` é único por município e já identifica a versão (`front-fixed-v1`). Nova calibração recebe novo `code`. A coluna `version` sai. |
+| G-03 | Rotas congeladas no T01: cadastro e token de dispositivo, gestão de dispositivos, turnos, envio e status de foto, `/v1/me`, `/v1/departments`, `/healthz` e `/readyz`. Ocorrências, evidência, revisões, lista do dia, cobertura e exportação seguem provisórias até T05 a T08. |
+| G-04 | Os testes de contrato que dependem das migrations 0006 a 0008 (CT-08, CT-13 e CT-20) pertencem a T03 e T06, não ao T01. |
+| G-05 | Usuário sem segundo fator recebe 403 com `mfa_required`. |
+| G-06 | Pendência com várias detecções é decidida por detecção, não em bloco, para não unir buracos distintos. Detalhar no T05. |
+| G-07 | Na v1, `atribuir` aponta para a secretaria. Responsável individual fica fora até existir rota que liste pessoas. |

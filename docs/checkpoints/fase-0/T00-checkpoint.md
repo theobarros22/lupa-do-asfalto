@@ -2,8 +2,8 @@
 
 - **Data:** 2026-12-22
 - **Responsável:** integrador
-- **Commit base:** bad80f6 (`main`)
-- **Branch de integração:** `t00/preparacao`
+- **Commit base:** bad80f6; base R1.2 em b474da7
+- **Estado:** especificação de engenharia pronta. T00 **não concluído**: falta a parte comercial.
 
 ## 1. Gate 0
 
@@ -11,102 +11,81 @@
 | --- | --- |
 | Status | **PENDENTE** |
 | Responsável | Theo |
-| Decisão | Nenhuma. Não há aprovação comercial nem autorização expressa de prova técnica. |
-| Evidência | Nenhuma carta, contrato, entrevista ou parecer existe no repositório. Detalhe por critério em [registro comercial](../../protocols/t00/integrador-registro-comercial-e-guia-de-entrevistas.md). |
+| Decisão | Nenhuma. O handoff recebido em 2026-12-22 repete que a aprovação comercial está pendente e que o ensaio técnico depende de autorização do Theo. |
+| Evidência | Nenhuma carta, contrato, entrevista ou parecer no repositório. Ver [registro comercial](../../protocols/t00/integrador-registro-comercial-e-guia-de-entrevistas.md). |
 
-O T01 não foi iniciado. Ele depende do Gate 0 cumprido ou de autorização expressa do Theo para uma prova técnica limitada a fixtures sintéticas e coletas legitimamente autorizadas.
+O T01 não foi iniciado.
 
-## 2. Estado encontrado
+## 2. Itens do T00 no R1
 
-- Repositório em `main`, commit bad80f6, árvore limpa.
-- Conteúdo: README, plano R1, complemento R1.1 e handoff. Nenhum código, modelo, teste ou checkpoint.
-- Não existe `AGENTS.md`.
-
-## 3. O que o T00 entregou
-
-Somente especificação. Nenhum código de produto.
-
-| Agente | Branch | Commit | Arquivos |
-| --- | --- | --- | --- |
-| A1 Android | `t00/a1-android-campo` | 144fc10 | `docs/protocols/t00/a1-kit-e-matriz-de-ensaio.md` |
-| A2 API e dados | `t00/a2-api-dados` | 90f3cee | `docs/protocols/t00/a2-openapi-v1-proposta.yaml`, `a2-schema-e-migrations-proposta.md` |
-| A3 Visão computacional | `t00/a3-visao-computacional` | 441aeb5 | `docs/protocols/t00/a3-taxonomia-licencas-benchmark.md`, `docs/reports/t00/a3-inventario-artefatos-publicados.md` |
-| A4 Geodados | `t00/a4-geodados-fluxo` | 7f63948 | `docs/protocols/t00/a4-casos-geoespaciais-e-prioridade.md` |
-| A5 Painel | `t00/a5-painel-ux` | 2b9676e | `docs/protocols/t00/a5-wireframes-e-mocks.md` |
-| A6 Segurança e QA | `t00/a6-seguranca-qa` | ea8de76 | `docs/protocols/t00/a6-matriz-de-ameacas.md`, `a6-plano-de-ci-e-isolamento.md` |
-| Integrador | `t00/preparacao` | 94d21e2 e seguintes | ADR-0001, registro comercial e guia de entrevistas, modelo de custo, revisão cruzada, este checkpoint |
-
-## 4. Itens do T00 no R1
-
-| Item do R1 | Situação |
+| Item | Situação |
 | --- | --- |
-| Registrar no checkpoint o Gate 0 | Feito (seção 1). |
-| Planejar kit e rotas de captura sob regras de privacidade | Kit e matriz de ensaio especificados (A1). Rotas reais dependem de município. |
-| Conferir dados próprios, equipamento, armazenamento, interesse do município e preço de contratos comparáveis | **Aberto.** Depende de ação do Theo: PNCP, entrevistas, cotações. |
-| Checklist e guia de entrevistas | Feito. |
-| Cálculo unitário por veículo e km | Modelo feito, sem nenhum dado medido. |
-| Aceite de passagem à fase 1 | **Aberto.** |
+| Registro do Gate 0 | Feito |
+| Kit e matriz de ensaio | Especificados. Rotas reais dependem de município |
+| Guia de entrevistas | Feito |
+| Custo por veículo e km | Modelo feito, sem dado medido |
+| Dados próprios, equipamento, interesse de município, contratos comparáveis | **Aberto**, depende do Theo |
 
-**O T00 não está concluído.** A parte de engenharia que cabia aos agentes está entregue. A parte comercial e documental não começou.
+## 3. Entregas
 
-## 5. Evidências
+| Agente | Documento em `docs/protocols/t00/` | Situação |
+| --- | --- | --- |
+| A1 Android | `a1-kit-e-matriz-de-ensaio.md` | Corrigido |
+| A2 API e dados | `a2-openapi-v1-proposta.yaml` (1.0.0-proposta.2, 22 rotas, 11 ações) e `a2-schema-e-migrations-proposta.md` | Corrigido |
+| A3 Visão computacional | `a3-taxonomia-licencas-benchmark.md` e inventário em `docs/reports/t00/` | Revisado e corrigido |
+| A4 Geodados | `a4-casos-geoespaciais-e-prioridade.md` | Corrigido |
+| A5 Painel | `a5-wireframes-e-mocks.md` | Corrigido |
+| A6 Segurança e QA | `a6-matriz-de-ameacas.md` e `a6-plano-de-ci-e-isolamento.md` | Corrigido |
+| Integrador | ADR-0001, ADR-0002, modelo de custo, revisões e `benchmarks/contract/` | Feito |
 
-- YAML do A2 validado com `openapi-spec-validator` 0.9.0 pelo agente, pelo revisor e pelo integrador: válido. As 15 rotas do R1 §3 estão presentes, sem faltar nem sobrar.
-- Distâncias do A1 e do A4 recalculadas de forma independente pelo revisor e pelo integrador: conferem.
-- Aritmética do R1 §10 recalculada: confere.
-- Revisão cruzada independente: [relatório](../../reports/t00/revisao-cruzada-t00.md). Todas as entregas aprovadas com ressalvas; 10 defeitos importantes e 20 menores abertos nos agentes; 21 divergências entre agentes a decidir.
-- Fontes externas: cada documento registra URL, data da consulta e se a página foi aberta. Várias respostas vieram de cópia armazenada da ferramenta, com data anterior a 2026-12-22.
+A numeração A1 a A6 é a do R1. No handoff de 2026-12-22, a arquitetura é o Agente 1; IA, 2; Android, 3; backend, 4; frontend, 5; segurança, 6. Geolocalização (A4) fica com backend.
 
-## 6. Ambiente e desvios em relação ao handoff
+## 4. Evidências
 
-- Trabalho feito em clone na nuvem (`/home/claude/lupa-do-asfalto`), e não em `E:/PROJETOS/lupa-do-asfalto`, que não estava conectado à sessão. O checkout local não foi lido nem alterado.
-- Graphify e RTK não estavam instalados no ambiente e não foram executados. O repositório só tinha quatro arquivos de texto. O R1 prevê gerar o grafo no bootstrap do T01.
-- Isolamento dos agentes por `git worktree`, uma branch por agente.
-- As branches foram integradas em `t00/preparacao` durante a revisão cruzada, e não depois. Os arquivos integrados são idênticos aos revisados.
-- A entrega do A3 terminou depois do início da revisão cruzada e não passou pelo revisor independente.
+- **Contrato:** YAML válido, 22 rotas. O revisor final conferiu 134 exemplos sem falha.
+- **Mocks do painel:** 49 instâncias validadas contra o contrato, sem falha, pelo A5 e pelo revisor.
+- **Isolamento:** 92 verificações passaram em PostgreSQL 16.16 e PostGIS 3.4 descartáveis, com 14 tabelas mínimas. O integrador executou de novo, com o mesmo resultado. Prova o desenho, não o produto.
+- **Base R1.2:** 44 hashes, 206 épocas, 39 gráficos, 18 pares e dez casos sintéticos conferem com o catálogo do repositório. Os originais no Hugging Face não foram comparados.
+- **Avaliador:** os dez casos originais não detectaram nenhum de dez defeitos propositais; os oito novos detectaram nove.
+- **Revisões:** [primeira rodada](../../reports/t00/revisao-cruzada-t00.md) e [A3](../../reports/t00/revisao-a3.md). A reanálise final, sobre o commit 2c22734, deu a engenharia como pronta para o T01, com quatro pontos a decidir antes do congelamento. Eles estão decididos no ADR-0002 §10.
+
+Os scripts de verificação são descartáveis e ficaram fora do repositório. O T01 deve recriá-los como testes.
+
+## 5. Pendências técnicas
+
+Vale o ADR-0002 quando um documento divergir dele. Divergências conhecidas, a acertar quando a tarefa correspondente abrir:
+
+| Onde | O que falta | Tarefa |
+| --- | --- | --- |
+| A2 e YAML | Aplicar G-01 a G-07; papel de backup | T01 |
+| A1 | `sem_fix` contra `fix_velho` conforme F-12 | T02 |
+| A4 | Aplicar F-04, F-05, F-09 a F-11 e G-06 | T05 |
+| A6 | Atualizar situação de lacunas já respondidas pelo YAML; `raw_key` também acessível ao janitor | T01 |
+| A2 e A5 | Correção de gravidade, ocorrência esvaziada por `unir`, filtros de revisão e de "sem secretaria" | T06 e T07 |
+
+Riscos que bloqueiam piloto com dado real: conjunto de originais para a bancada de anonimização sem regra de custódia; preservação legal sem função; lacunas altas abertas na matriz do A6.
+
+## 6. Ressalvas da base R1.2
+
+- Os 39 gráficos e quatro dos cinco CSVs vêm de repositório cuja licença MIT é divergente da cadeia Ultralytics. Manter o repositório privado até parecer.
+- A linha YOLOv8n do card nsr mistura duas execuções. Não usar como referência.
+- "À noite", "remendo" e "sombra" são nomes de cenário, sem imagem. Não contam como cobertura.
+
+## 7. Ambiente
+
+- Trabalho em clone na nuvem, com um worktree por agente. A pasta `E:/PROJETOS/lupa-do-asfalto` foi conferida: estava em b474da7, sem alterações locais.
+- `AGENTS.md` não existe no repositório. O R1 prevê criá-lo no T01.
+- Graphify e RTK não estão instalados na nuvem e não foram usados.
 - Nenhum peso, dataset ou imagem de rua foi baixado. Nenhum script de terceiros foi executado.
 
-## 7. Falhas e pendências
+## 8. Decisões do Theo
 
-- A3 não conseguiu confirmar a licença do RDD2022 no Figshare, nem as licenças dos pesos pré-treinados de RT-DETR e YOLOX.
-- Os defeitos apontados pela revisão nos documentos dos agentes não foram corrigidos: dependem de decisões do integrador sobre as 21 divergências.
-- O registro do contrato de Batatais citado no R1 não foi conferido.
+1. Autorizar ou não o T01 como prova técnica antes do Gate 0, só com fixtures sintéticas.
+2. Licença do detector: comercial da Ultralytics ou modelo permissivo. Até lá, os modelos YOLO da Ultralytics estão bloqueados e o RF-DETR vem primeiro.
+3. Hospedagem do banco: Supabase ou PostgreSQL próprio. Não bloqueia o T01.
+4. Foto de reparo enviada pela equipe. Padrão atual: fora da v1.
+5. Orçamento de GPU para a bancada (T04).
 
-## 8. Decisões pendentes do Theo
+## 9. Próximo passo
 
-1. Autorizar ou não a prova técnica antes do Gate 0, limitada a fixtures sintéticas.
-2. Licença do detector: licença comercial da Ultralytics ou detector de licença permissiva.
-3. Banco no Supabase gerenciado ou PostgreSQL próprio.
-4. Idioma dos códigos de contrato: português ou inglês.
-5. Evidência de reparo no MVP: só nova passagem do veículo ou também foto enviada pela equipe.
-6. Hardware de referência da bancada e orçamento de GPU.
-
-## 9. Comando de retomada
-
-```
-git fetch origin
-git switch main
-git pull --ff-only
-```
-
-Próximo passo do integrador, depois da resposta do Theo ao item 8.1: registrar em ADR as decisões das 21 divergências, mandar os agentes corrigirem os defeitos abertos e, se houver autorização, abrir o T01.
-
-## 10. Base de avaliação R1.2, recebida durante o T00
-
-Em 2026-12-22, às 22:07, o Theo publicou em `main` o commit b474da7, com `benchmarks/reference/`. O integrador mesclou sem alterar e conferiu depois, com script próprio (biblioteca padrão do Python).
-
-**Conferido e correto:** 116 entradas no catálogo; 44 arquivos arquivados com tamanho e SHA-256 iguais aos do catálogo; 39 gráficos; 206 épocas em cinco históricos; métricas da última época iguais às dos CSVs; 18 pares visuais; dez casos sintéticos com TP 3, FP 5, FN 4 e TN por imagem 1.
-
-A conferência de hash prova que os arquivos batem com o catálogo do próprio repositório. Não foi refeita a comparação com os originais no Hugging Face.
-
-**Ressalvas:**
-
-| ID | Sev. | Achado | Correção |
-| --- | --- | --- | --- |
-| R12-1 | importante | Os dez casos não testam os limiares. O IoU entre alvo e previsão é no máximo 0,02 ou no mínimo 0,81, então um avaliador com limiar de IoU errado (0,1 ou 0,8, por exemplo) passa em todos. No score, qualquer limiar entre 0,39 e 0,64 também passa. | Acrescentar casos com IoU logo abaixo, igual e logo acima de 0,50, e com score igual a 0,40. |
-| R12-2 | importante | Os 39 gráficos e quatro dos cinco CSVs foram copiados com base na licença MIT do card, que o inventário do A3 marca como divergente. | Incluir no parecer jurídico. Manter o repositório privado até lá. |
-| R12-3 | menor | Faltam casos de classe errada e de classe sem previsões, previstos no protocolo do A3 (§3.4). | Acrescentar no T01. |
-| R12-4 | menor | No card nsr, o tamanho do YOLOv8n (23,36 MB) coincide com o peso da execução abandonada na época 3, e o mAP50 (0,3936) com o da execução de 50 épocas. O card parece misturar duas execuções. | Não usar essa linha como baseline. |
-| R12-5 | menor | Os nomes dos cenários sintéticos ("à noite", "remendo", "sombra") são rótulos. Não há imagem, então nada foi testado nessas condições. | Não citar como cobertura desses cenários. |
-
-A base serve para validar o avaliador e como histórico externo. Não mede o desempenho do Lupa do Asfalto.
+Com autorização: `git pull --ff-only`, aplicar o ADR-0002 §10 ao contrato, congelar as rotas de G-03 e abrir o T01 (estrutura, migrations 0001 a 0005, fixtures, testes de contrato e de isolamento, avaliador com os 18 casos).
