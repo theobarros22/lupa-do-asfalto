@@ -28,6 +28,8 @@ Retomar o planejamento e, conforme os marcos de aprovação, construir um sistem
 - Repositório privado criado em https://github.com/theobarros22/lupa-do-asfalto. A referência local é E:/PROJETOS/lupa-do-asfalto; confirme a branch e o commit atual com git status e git log antes de iniciar. O [complemento R1.1](lupa-do-asfalto-integracao-referencias-r1.md) registra os quatro repositórios de referência, os dois modelos Hugging Face, decisões técnicas, licenças pendentes e critérios de bancada. Não há código funcional produzido, pesos escolhidos, piloto contratado, ensaio de rua ou benchmark executado. A aprovação comercial, dados licenciados, equipamento e custos reais seguem pendentes.
 - Nesta revisão, os documentos ficam em E:/PROJETOS/lupa-do-asfalto/docs/superpowers/plans/. Preserve-os como baseline.
 
+- Base de avaliação R1.2 em [benchmarks/reference](../../../benchmarks/reference/README.md): cinco históricos de treino, 39 gráficos, 18 pares visuais referenciados e dez casos sintéticos. Em T01, usar os casos para validar o avaliador; em T04, confrontar os indicadores de origem com uma bancada independente licenciada. Leia o índice e verifique os hashes antes de usar.
+
 ## 🚀 Próxima ação (para o agente receptor)
 
 **Agente integrador, inicie agora por T00 e organize os agentes.**

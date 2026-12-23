@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "source": "synthetic Lupa do Asfalto contract cases",
+  "scope": "pothole only, one IoU match per ground-truth box",
+  "box_format": "xyxy pixels; 640x640; half-open coordinates",
+  "iou_threshold": 0.5,
+  "confidence_threshold": 0.4,
+  "cases": [
+    {"id":"TP-01","scenario":"visible pothole","ground_truth":[[100,100,200,200]],"predictions":[{"box":[105,105,195,195],"score":0.91}],"expected":{"tp":1,"fp":0,"fn":0,"image_tn":0}},
+    {"id":"TN-01","scenario":"smooth road","ground_truth":[],"predictions":[],"expected":{"tp":0,"fp":0,"fn":0,"image_tn":1}},
+    {"id":"FP-01","scenario":"manhole mistaken for pothole","ground_truth":[],"predictions":[{"box":[200,200,280,280],"score":0.85}],"expected":{"tp":0,"fp":1,"fn":0,"image_tn":0}},
+    {"id":"FP-02","scenario":"repair patch mistaken for pothole","ground_truth":[],"predictions":[{"box":[40,100,160,220],"score":0.81}],"expected":{"tp":0,"fp":1,"fn":0,"image_tn":0}},
+    {"id":"FP-03","scenario":"shadow or puddle mistaken for pothole","ground_truth":[],"predictions":[{"box":[150,350,300,440],"score":0.64}],"expected":{"tp":0,"fp":1,"fn":0,"image_tn":0}},
+    {"id":"FN-01","scenario":"pothole missed at night","ground_truth":[[100,100,200,200]],"predictions":[],"expected":{"tp":0,"fp":0,"fn":1,"image_tn":0}},
+    {"id":"FN-02","scenario":"pothole score below threshold","ground_truth":[[100,100,200,200]],"predictions":[{"box":[100,100,200,200],"score":0.39}],"expected":{"tp":0,"fp":0,"fn":1,"image_tn":0}},
+    {"id":"MIX-01","scenario":"duplicate predictions for a single pothole after supplied postprocessing","ground_truth":[[100,100,200,200]],"predictions":[{"box":[100,100,200,200],"score":0.9},{"box":[103,103,197,197],"score":0.8}],"expected":{"tp":1,"fp":1,"fn":0,"image_tn":0}},
+    {"id":"MIX-02","scenario":"box misses target geometry","ground_truth":[[100,100,200,200]],"predictions":[{"box":[180,180,280,280],"score":0.9}],"expected":{"tp":0,"fp":1,"fn":1,"image_tn":0}},
+    {"id":"MIX-03","scenario":"one of two potholes detected","ground_truth":[[100,100,200,200],[300,300,400,400]],"predictions":[{"box":[100,100,200,200],"score":0.9}],"expected":{"tp":1,"fp":0,"fn":1,"image_tn":0}}
+  ]
+}

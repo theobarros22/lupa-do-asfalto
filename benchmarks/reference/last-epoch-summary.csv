@@ -1,0 +1,6 @@
+"source","run","epochs","last_epoch","precision","recall","map50","map50_95","local_file","sha256"
+"vinoth","assets","76","76","0.66197","0.58278","0.62851","0.34463","metrics/vinoth-assets.csv","4461ad57be57e34bdb021fdb294da2d42430ebac989e859155381221be837464"
+"nsr","runs/detect/yolov10_road","50","50","0.5875","0.35253","0.36944","0.21705","metrics/nsr-yolov10_road.csv","8cfb799baa49ab44bb9f2135c2eda0196a0c7bbbbef9d8e84869e6ed8996e4fe"
+"nsr","runs/detect/yolov11_road-2","27","27","0.52713","0.34534","0.32639","0.18299","metrics/nsr-yolov11_road-2.csv","ade328097a1fcc3f5e5f76843b7fd363dc1f4083fef8cef1755eee0837f94354"
+"nsr","runs/detect/yolov8_road-2","50","50","0.58847","0.39052","0.39309","0.2275","metrics/nsr-yolov8_road-2.csv","9f8a784ad880abdfe85cc612b5e4eb5b51c0993f9cb2efa30f9e70bd9d4d4e3c"
+"nsr","runs/detect/yolov8_road","3","3","0.2916","0.16065","0.12502","0.05767","metrics/nsr-yolov8_road.csv","8c94e40866125ebe7b1f3fb355aed15c1745dd8a18b175fe8a70e377e818db12"
