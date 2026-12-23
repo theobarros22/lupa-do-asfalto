@@ -4,17 +4,29 @@
 - **Agente:** A6 — Segurança/QA/Infra
 - **Status:** PROPOSTA, não congelada (Gate 0 pendente)
 - **Data:** 2026-12-22
-- **Commit base:** bad80f6
+- **Commit base:** bad80f6; revisão R2 sobre e9dce5d
+- **Revisão R2:** catálogo único de isolamento e correção de A6-1, A6-2, A6-3 e A6-5, conforme o [ADR-0002](../../adr/ADR-0002-decisoes-de-contrato-para-t01.md), que prevalece sobre este documento
 
-Fontes: [plano R1](../../superpowers/plans/lupa-do-asfalto-r1.md), [complemento R1.1](../../superpowers/plans/lupa-do-asfalto-integracao-referencias-r1.md) e [handoff](../../superpowers/plans/lupa-do-asfalto-handoff-r1.md). Ameaças e lacunas (`L-*`) estão em [a6-matriz-de-ameacas.md](a6-matriz-de-ameacas.md).
+Fontes: [plano R1](../../superpowers/plans/lupa-do-asfalto-r1.md), [complemento R1.1](../../superpowers/plans/lupa-do-asfalto-integracao-referencias-r1.md) e [handoff](../../superpowers/plans/lupa-do-asfalto-handoff-r1.md). Ameaças, lacunas (`L-*`) e riscos residuais do ADR (`RR-*`) estão em [a6-matriz-de-ameacas.md](a6-matriz-de-ameacas.md).
 
 **Este documento descreve; não implementa.** Não há workflow, compose, script, ambiente nem teste executado. Nenhum resultado abaixo foi observado: "resultado esperado" é o critério que o teste futuro deverá verificar.
 
-## 1. Catálogo de testes de isolamento entre dois municípios
+## 1. Catálogo único de testes de isolamento
+
+Este é o único catálogo de isolamento do projeto (ADR-0002, D-15). Prefixos: `ISO-DB` (banco e RLS), `ISO-API`, `ISO-STO` (storage e retenção do original), `ISO-JOB` (fila), `ISO-NET` (rede dos workers), `ISO-LOG`, `ISO-EXP` e `ISO-URL`. Os antigos `ISO-01` a `ISO-13` do A2 deixam de ser usados; a correspondência está no §1.9. Um ID publicado não é renumerado nem reutilizado.
 
 Cenário comum: municípios **A** e **B**, criados por fixture sintética, cada um com secretaria, usuários de cada papel (municipal_admin, reviewer, field_operator, auditor), um dispositivo, um turno, fotos, detecções e ocorrências. Os dois têm dados **na mesma posição geográfica** e, onde o esquema permitir, com os **mesmos UUIDs** de foto e turno. Todos os dados são sintéticos (R1 §5).
 
-Regra de resposta (R1 §3): objeto de outro tenant responde **404, nunca 403**, e a resposta é indistinguível da de um ID inexistente. 401 e 403 ficam para falha de autenticação e de permissão dentro do próprio tenant.
+Regra de resposta (R1 §3; ADR-0002 D-10, D-13, D-14):
+
+| Código | Quando |
+|---|---|
+| 401 | `token_expired`, `device_revoked`, `credential_invalid` |
+| 403 | `wrong_principal`, `no_membership`, `role_forbidden`: o papel nunca pode executar a ação, exista ou não o objeto |
+| 404 | Objeto inexistente, de outro município ou fora do escopo do usuário; as três respostas são indistinguíveis |
+| 409 | Entre outros conflitos, `privacy_pending` e `privacy_failed`, só para foto do próprio município e dentro do escopo |
+
+Ordem de avaliação proposta pelo A6, a fixar no T01: credencial (401), tipo de credencial, vínculo e papel (403), forma do pedido (422), existência e escopo do objeto (404), estado (409). Fora dessa ordem, um 403, 422 ou 409 revela que o objeto existe.
 
 ### 1.1. API
 
@@ -23,52 +35,89 @@ Regra de resposta (R1 §3): objeto de outro tenant responde **404, nunca 403**, 
 | ISO-API-01 | Usuário de A pede GET /v1/occurrences/{id} com ID de B | 404; corpo e tempo de resposta equivalentes aos de ID inexistente | T06 |
 | ISO-API-02 | Usuário de A lista /v1/occurrences com bbox que cobre os dois municípios | Só ocorrências de A; cursor não percorre linhas de B | T06 |
 | ISO-API-03 | Usuário de A envia POST /v1/occurrences/{id}/events para ocorrência de B | 404; nenhum evento criado; versão de B inalterada | T06 |
-| ISO-API-04 | Requisição traz tenant_id de B no corpo, na query ou em cabeçalho | Rejeitada ou ignorada (R1 §3 admite as duas; fixar em T01); nenhum efeito em B | T01 |
+| ISO-API-04 | Requisição traz tenant_id de B no corpo, na query ou em cabeçalho | Corpo ou query: 422. Cabeçalho: nunca lido, e a resposta é igual à do mesmo pedido sem ele. Nenhum efeito em B | T01 |
 | ISO-API-05 | Token com papel ou tenant alterado em user_metadata | Autorização segue a membership do banco; sem ganho de acesso | T06 |
-| ISO-API-06 | Usuário com membership desativada e token ainda válido | Acesso negado sem dados (código a fixar em T01; R1 §3 indica 403 para permissão) | T06 |
+| ISO-API-06 | Usuário com membership desativada e token ainda válido | 403 `no_membership`, sem dados, já no primeiro pedido após a desativação | T06 |
 | ISO-API-07 | Dispositivo de A envia foto para turno de B, ou para turno de outro dispositivo de A | 404; nenhum objeto gravado na quarentena | T03 |
-| ISO-API-08 | Dispositivo de A pede GET /v1/photos/{id}/status de foto de B | 404 | T03 |
-| ISO-API-09 | Usuário de A chama /v1/coverage e /v1/day-list | Só turnos, trajetos e ocorrências de A | T06 |
-| ISO-API-10 | Dentro de A: reviewer da secretaria X em ocorrência da secretaria Y; field_operator em ocorrência não atribuída | Negado. O R1 não fixa se é 403 ou 404 dentro do mesmo tenant; decidir em T01 | T06 |
+| ISO-API-08 | GET /v1/photos/{id}/status de foto de B, pedido por dispositivo de A e por usuário de A | 404 nos dois casos | T03 (dispositivo), T06 (usuário) |
+| ISO-API-09 | Usuário de A chama /v1/coverage e /v1/day-list, com dados de B na mesma posição | Só turnos, trajetos e ocorrências de A; cobertura sem velocidade e sem identificação de motorista | T06 |
+| ISO-API-10 | Dentro de A: reviewer da secretaria X em ocorrência da secretaria Y; field_operator em ocorrência não atribuída | 404 (fora do escopo do usuário, D-14) | T06 |
 | ISO-API-11 | Dispositivo de B envia foto com o mesmo photo_id já usado em A | B recebe 202 de foto nova; nunca 200 de duplicata nem 409; nada revela a existência em A | T03 |
-| ISO-API-12 | Varredura: para cada rota da OpenAPI com parâmetro de ID, repetir o pedido de A com ID de B | 404 em todas; rota nova sem caso de teste faz a suíte falhar | T08 |
+| ISO-API-12 | Varredura: para cada rota da OpenAPI com parâmetro de ID (22 rotas após D-18), repetir o pedido de A com ID de B | 404 em todas; rota nova sem caso de teste faz a suíte falhar | T08 |
+| ISO-API-13 | Dispositivo revogado tenta token, turno, fechamento, foto e status, com token emitido **antes** da revogação e ainda não vencido | 401 `device_revoked` em todas, já no pedido seguinte à revogação; nenhum objeto ou linha novo. Upload em curso durante a revogação: não é confirmado | T03 |
+| ISO-API-14 | Em /v1/device/token: `public_id` inexistente; `public_id` real com segredo errado, de dispositivo ativo e de revogado; token vencido em rota autenticada | Os três primeiros recebem o mesmo 401 `credential_invalid`, com corpo e tempo equivalentes. `device_revoked` só aparece depois de provado o segredo ou a assinatura do token. Token vencido: `token_expired` | T03 |
+| ISO-API-15 | Código de cadastro inexistente, vencido, já usado, e código de B usado por aparelho destinado a A | Os três primeiros: mesmo 401, sem indicar o motivo. O de B cadastra só em B, pois o município vem do código. Repetição excessiva: 429 | T03 |
+| ISO-API-16 | municipal_admin de A lista e revoga dispositivos, emite código e consulta /v1/me e /v1/departments; tenta revogar dispositivo de B | Só dados de A; código emitido vale só em A; revogar o de B dá 404 e B segue ativo. Outros papéis nas rotas de dispositivo: 403 `role_forbidden` | T03/T06 |
+| ISO-API-17 | Usuário de A lista revisões e resolve pendência de B; resolve pendência de A indicando ocorrência candidata de B | Lista sem linha de B; 404 na pendência de B; na segunda, recusa que não distingue ocorrência de B de inexistente; nenhum vínculo criado | T06 |
+| ISO-API-18 | Token de dispositivo em rota só humana e JWT humano em rota só de dispositivo | 403 `wrong_principal`, sem consultar o objeto | T03/T06 |
+| ISO-API-19 | Papel que nunca pode executar a ação, com ID de A, de B e inexistente | 403 `role_forbidden` idêntico nos três: a resposta não depende da existência do objeto | T06 |
 
 ### 1.2. Banco e RLS
 
 | ID | Cenário | Resultado esperado | T |
 |---|---|---|---|
-| ISO-DB-01 | Com o contexto de A, SELECT em cada tabela que tem tenant_id | Zero linhas de B. A lista de tabelas vem do catálogo; tabela com tenant_id e sem política faz o teste falhar | T01 |
-| ISO-DB-02 | Com o contexto de A, INSERT ou UPDATE com tenant_id de B | Negado pela política | T01 |
-| ISO-DB-03 | Inserir filho de A apontando para pai de B (foto → turno, detecção → foto, observação → ocorrência) | Violação da FK composta (tenant_id, id) | T01 |
-| ISO-DB-04 | Conexão do papel da API sem contexto de tenant | Zero linhas ou erro; nunca todas as linhas | T01 |
-| ISO-DB-05 | Mesma conexão do pool atende A e, em seguida, B | O contexto de A não sobrevive; B não vê A. Depende de L-01 | T01 |
-| ISO-DB-06 | Inspeção do catálogo: papel da API e papel do worker | Nenhum é dono das tabelas nem ignora RLS, salvo exceção registrada em ADR (L-01) | T01 |
+| ISO-DB-01 | Com o contexto de A, SELECT, UPDATE e DELETE sem filtro em cada tabela que tem tenant_id, com cada papel de aplicação | Nenhuma linha de B lida ou alterada. A lista de tabelas vem do catálogo do banco; tabela com tenant_id e sem ENABLE, FORCE e política faz o teste falhar; tabela sem tenant_id e fora da lista fechada de exceções também. View não pode contornar a política da tabela | T01, repetido a cada migration |
+| ISO-DB-02 | Com o contexto de A, INSERT com tenant_id de B, ou UPDATE que muda tenant_id de A para B | Negado pelo WITH CHECK | T01 |
+| ISO-DB-03 | Inserir filho de A apontando para pai de B: foto → turno, detecção → foto, observação → ocorrência, vínculo de foto → ocorrência, candidata de revisão → ocorrência | Violação da FK composta (tenant_id, id) | T01 (foto); T04 a T06 (demais) |
+| ISO-DB-04 | Cada papel de aplicação sem contexto de tenant, e com contexto vazio | Zero linhas em toda tabela de domínio | T01 |
+| ISO-DB-05 | Mesma conexão do pool atende A e, em seguida, B; repetir após COMMIT, ROLLBACK e erro | O contexto de A não sobrevive à transação; B não vê A | T01 |
+| ISO-DB-06 | Inspeção do catálogo: papéis de aplicação, `lupa_queue` e `lupa_resolver` | Nenhum é superusuário, tem BYPASSRLS ou é dono de tabela. Os dois últimos são NOLOGIN | T01 |
 | ISO-DB-07 | Detecções de A e de B na mesma coordenada entram na associação | Duas ocorrências, uma por tenant; nenhuma união cruzada (R1 §9) | T05 |
-| ISO-DB-08 | Usuário de A consulta municipalities e model_versions | Não lista outros municípios. Política a definir (L-02) | T01 |
+| ISO-DB-08 | Usuário de A consulta municipalities e model_versions | municipalities: só a linha de A (a política compara `id`, pois não há tenant_id). model_versions: só leitura para os workers, sem exposição pela API. Política proposta pelo A6; o ADR não a fixa (L-02) | T01/T04 |
 | ISO-DB-09 | Consultas com join (ocorrência ↔ observação ↔ detecção ↔ foto) e busca, no contexto de A | Nada de B em nenhuma junção (R1 §5) | T06 |
+| ISO-DB-10 | `lupa_api` e `lupa_worker_detector` leem `photos.raw_key`, por coluna e por `SELECT *` | Negado por privilégio de coluna; só o sanitizador lê | T01 |
+| ISO-DB-11 | UPDATE, DELETE e TRUNCATE em detections, occurrence_events e audit_events, com cada papel de aplicação | Negado por privilégio para todos. TRUNCATE entra porque não passa pelo RLS | T01 (audit_events); T04 a T06 (demais) |
+| ISO-DB-12 | Migrations sobem do zero, descem e sobem de novo | Políticas, FORCE, grants, donos, membros de papéis e configuração das funções idênticos ao final | T01 |
+| ISO-DB-13 | Inventário das funções SECURITY DEFINER | Conjunto igual a uma lista fechada; dono só `lupa_queue` ou `lupa_resolver`; função nova fora da lista reprova | T01 |
+| ISO-DB-14 | `search_path` fixo: inspecionar cada função SECURITY DEFINER e atacá-la criando, na sessão do chamador, tabela temporária e função homônimas às que ela usa | Todas têm `search_path` próprio, só com schemas em que papel de aplicação não cria objetos, e `pg_temp` por último; o resultado não muda com o ataque | T01 |
+| ISO-DB-15 | EXECUTE: papel sem concessão chama cada função; inspecionar o ACL; criar função nova pela migration | Negado; PUBLIC não tem EXECUTE em nenhuma; `claim_job` só para os workers e resolução só para `lupa_api`. Criação e revogação na mesma transação | T01/T03 |
+| ISO-DB-16 | Dentro dos limites de `lupa_queue`: ler photos, inserir ou apagar job, mudar tenant_id, job_type ou target_id | Tudo negado. `lupa_queue` só lê jobs e altera as colunas de lease | T03 |
+| ISO-DB-17 | Membros de `lupa_queue` e `lupa_resolver` | Nenhum papel de login é membro, direto ou indireto. O papel de migration, se precisar de SET ROLE para transferir a posse, não herda privilégios nem políticas (RR-03) | T01 |
+| ISO-DB-18 | Resolver: identidade válida, inexistente, inativa, revogada, nula e com curinga | No máximo uma linha, só com os campos necessários; nas inválidas não há contexto e a transação não lê nada. Não existe chamada que liste vínculos ou dispositivos | T01 |
+| ISO-DB-19 | Limites de `lupa_resolver`: ler tabela fora de devices, memberships e códigos de cadastro; escrever fora do consumo do código | Negado | T01/T03 |
+| ISO-DB-20 | Segundo vínculo ativo do mesmo usuário, em B e em A, inclusive por duas transações simultâneas | Só um fica ativo. Vínculo inativo não conta; desativar e ativar outro funciona. O erro mostrado ao gestor de B não revela que o vínculo existente é de A (RR-05) | T01 |
+| ISO-DB-21 | N transações simultâneas consomem o mesmo código de cadastro; repetir com falha provocada depois do consumo e com código vencido | Exatamente um dispositivo. Com falha, nem dispositivo nem código gasto. Vencido: nenhum. A política do papel precisa permitir o UPDATE (RR-01) | T03 |
+| ISO-DB-22 | Detector altera colunas de photos e de occurrences, e insere evento | Em photos, só processing_state e error_code; nunca redacted_*, privacy_* ou raw_*. Em occurrences, só as colunas da associação listadas na matriz de privilégios; nunca chega a verified_closed. Evento com actor_user_id preenchido é recusado (RR-13) | T04/T05 |
 
 ### 1.3. Storage
 
 | ID | Cenário | Resultado esperado | T |
 |---|---|---|---|
 | ISO-STO-01 | Credencial da API tenta ler ou listar o bucket de quarentena | Negado; a API só grava na quarentena (R1 §5: só o sanitizador lê raw) | T03 |
-| ISO-STO-02 | Credencial do detector tenta ler a quarentena | Negado; lê apenas o bucket tratado | T04 |
+| ISO-STO-02 | Credencial do detector tenta ler, listar, copiar e assinar URL de objeto da quarentena, conhecendo a chave exata | Tudo negado; lê apenas o bucket tratado | T04 |
 | ISO-STO-03 | Credencial que assina URLs para o painel tenta assinar objeto da quarentena | Negado | T06 |
 | ISO-STO-04 | Acesso anônimo a objeto e listagem anônima dos dois buckets | Negado | T01 |
 | ISO-STO-05 | Inspeção das chaves de objeto geradas na suíte | Prefixo do tenant correto; parte aleatória; sem coordenada, nome, placa ou sequência previsível | T03 |
 | ISO-STO-06 | Sanitizador processando foto de A | Grava só sob o prefixo de A no bucket tratado | T04 |
+| ISO-STO-07 | Original apagado em 24 h mesmo com falha. Relógio controlado; casos: anonimização concluída, privacy_failed, tentativas esgotadas, job preso em lease, foto nunca reivindicada | Em todos, passadas 24 h de `created_at` no servidor, não há bytes do original, inclusive versão antiga. `raw_deleted_at` preenchido. Sem anonimização aprovada: `failed` com `raw_expired`, sem redacted_key e sem URL | T03/T04 |
+| ISO-STO-08 | Repetir ISO-STO-07 com sanitizador e fila parados durante todo o prazo | O original é apagado assim mesmo, por caminho que não depende do worker. O ADR não define esse caminho (RR-06) | T03/T08 |
+| ISO-STO-09 | Corrida: sanitizador termina depois da expiração; exclusão executada duas vezes; exclusão falha e é repetida | A foto não volta de `failed` para aprovada; tratado órfão é removido; exclusão idempotente; `raw_deleted_at` só depois da remoção confirmada | T04 |
+| ISO-STO-10 | Original com 12 h sem exclusão, com o worker parado | Alerta operacional emitido, sem chave de objeto e com tenant pseudonimizado | T08 |
 
 ### 1.4. Jobs
 
 | ID | Cenário | Resultado esperado | T |
 |---|---|---|---|
 | ISO-JOB-01 | Worker consome fila com jobs de A e de B intercalados | Cada saída (redacted_key, detecção, ocorrência) fica no tenant de origem | T03/T04 |
-| ISO-JOB-02 | complete_job com lease_token de outro job ou de tentativa antiga | Rejeitado; estado do job alvo inalterado | T03 |
+| ISO-JOB-02 | complete_job e fail_job com lease_token de outro job, de tentativa antiga ou de outro tenant | Rejeitado; estado do job alvo inalterado | T03 |
 | ISO-JOB-03 | Mesmo target_id e input_version em A e em B | Dois jobs independentes (unicidade inclui tenant_id) | T03 |
 | ISO-JOB-04 | Reconciliação de órfãos e expiração executadas para A | Nenhum objeto ou linha de B removido | T03 |
 | ISO-JOB-05 | Foto de A falha em privacy_failed | Fila de B segue; error_code do job não contém dado de B nem de A | T04 |
+| ISO-JOB-06 | `claim_job` via `lupa_queue`, com jobs de A e B e dos dois tipos de worker; detector pede tipo do sanitizador | Cada worker recebe jobs dos dois municípios, só dos tipos do seu papel. O papel do chamador não pode sair de `current_user`, que dentro da função é o dono (RR-02) | T03 |
+| ISO-JOB-07 | Worker sem contexto lê `jobs` direto; depois do claim, define o contexto e lê todas as tabelas permitidas | Antes: zero linhas. Depois: só o tenant devolvido pelo claim | T03 |
+| ISO-JOB-08 | Detector tenta concluir, falhar ou alterar job `sanitize` ou `delete_raw` do mesmo tenant | Negado. O RLS por tenant não cobre este caso; exige política ou função por tipo (RR-13) | T03/T04 |
+| ISO-JOB-09 | Vários workers chamam `claim_job` ao mesmo tempo; um lease vence | Nenhum job é entregue duas vezes; o vencido volta com token novo e o antigo deixa de valer | T03 |
+| ISO-JOB-10 | A enche a fila; B envia poucas fotos | As fotos de B são anonimizadas antes de 24 h. Depende de cota ou justiça entre municípios (L-21, RR-07) | T03/T08 |
 
-### 1.5. Logs e auditoria
+### 1.5. Rede dos workers
+
+| ID | Cenário | Resultado esperado | T |
+|---|---|---|---|
+| ISO-NET-01 | De dentro do sanitizador e do detector: resolver nome externo, abrir conexão HTTP e TCP para a internet, para a API e para o serviço de metadados do provedor | Tudo falha; só banco e storage respondem. A carga do modelo funciona sem rede | T04 (local), T08 (implantado) |
+| ISO-NET-02 | De cada worker, gravar em bucket de outra conta no mesmo provedor de storage; detector grava fora do que o seu papel permite | Negado. Se a restrição for só por nome de host, o primeiro caso passa: registrar como limitação (RR-12) | T08 |
+| ISO-NET-03 | Encerrar o sanitizador no meio de uma foto e inspecionar disco temporário e dumps | Nenhum byte do original persiste fora da quarentena (L-12) | T04 |
+
+### 1.6. Logs e auditoria
 
 | ID | Cenário | Resultado esperado | T |
 |---|---|---|---|
@@ -77,7 +126,7 @@ Regra de resposta (R1 §3): objeto de outro tenant responde **404, nunca 403**, 
 | ISO-LOG-03 | Auditor de A consulta trilha de auditoria | Só eventos de A | T06 |
 | ISO-LOG-04 | Ação de A sobre ID de B (casos ISO-API) | Fica registrada como tentativa negada no tenant de A; nada é gravado em B. Depende de L-13 | T06 |
 
-### 1.6. Exportação
+### 1.7. Exportação
 
 | ID | Cenário | Resultado esperado | T |
 |---|---|---|---|
@@ -86,22 +135,44 @@ Regra de resposta (R1 §3): objeto de outro tenant responde **404, nunca 403**, 
 | ISO-EXP-03 | reviewer e field_operator pedem a exportação | 403 (R1 §3: papel gestor ou auditor) | T08 |
 | ISO-EXP-04 | Inspeção das colunas | Sem raw_key, redacted_key, URL assinada ou referência a original (R1.1 §5) | T08 |
 | ISO-EXP-05 | Exportação concluída | Evento de auditoria com ator, filtros e contagem de linhas | T08 |
+| ISO-EXP-06 | Linha com latitude -22,9 e longitude -43,1 (sintéticas) e textos iniciados por `=`, `+`, `-`, `@`, tabulação e retorno de carro | Coordenadas saem como número finito, com sinal e sem apóstrofo, e são relidas como número igual; NaN e infinito nunca saem. Cada texto sai com apóstrofo na frente e na mesma célula, mesmo com separador, aspas ou quebra de linha no conteúdo (D-17) | T08 |
 
-### 1.7. URLs assinadas
+### 1.8. URLs assinadas
 
 | ID | Cenário | Resultado esperado | T |
 |---|---|---|---|
 | ISO-URL-01 | Usuário de A pede evidência de ocorrência de A com photo_id de B | 404; nenhuma URL emitida | T06 |
-| ISO-URL-02 | Foto de A que não está vinculada à ocorrência informada | 404 | T06 |
-| ISO-URL-03 | Foto em privacy_failed, ou sem aprovação de anonimização registrada | Nenhuma URL (código a fixar em T01) | T04/T06 |
+| ISO-URL-02 | Foto de A que não está vinculada à ocorrência informada, com anonimização aprovada, pendente e falha | 404 nos três: o vínculo é conferido antes do estado de privacidade (RR-09) | T06 |
+| ISO-URL-03 | Foto vinculada, do próprio município e no escopo, com `privacy_state` pending ou failed | Nenhuma URL; 409 `privacy_pending` ou `privacy_failed`, sem error_code interno nem chave | T04/T06 |
 | ISO-URL-04 | URL usada depois de 60 s | Negada pelo storage | T06 |
 | ISO-URL-05 | Trocar na URL o prefixo de A pelo de B, mantendo a assinatura | Negada | T06 |
 | ISO-URL-06 | Varredura das respostas de todas as rotas | Nenhuma URL aponta para o bucket de quarentena | T08 |
 | ISO-URL-07 | URL emitida para A, usada sem sessão dentro de 60 s | **Funciona**: URL assinada é ao portador. Registrar como limitação conhecida (L-14), não como defeito | T06 |
+| ISO-URL-08 | 409 contra 404: usuário de A pede evidência de foto pendente ou falha de B, de foto inexistente e de foto de A fora do seu escopo | Sempre 404 idêntico, em corpo e tempo equivalente; 409 nunca aparece fora do escopo | T06 |
+
+### 1.9. Correspondência com o catálogo do A2
+
+| A2 | O que prova | ID no catálogo único |
+|---|---|---|
+| ISO-01 | Sem contexto, zero linhas | ISO-DB-04 |
+| ISO-02 | SELECT, UPDATE e DELETE não alcançam B | ISO-DB-01 |
+| ISO-03 | INSERT com tenant de B recusado | ISO-DB-02 |
+| ISO-04 | FKs compostas entre municípios | ISO-DB-03 |
+| ISO-05 | Foto para turno de B ou de outro dispositivo: 404 | ISO-API-07 |
+| ISO-06 | Dispositivo revogado: 401 | ISO-API-13 |
+| ISO-07 | 404 para ocorrência, status de foto e evidência de B | ISO-API-01, ISO-API-08, ISO-URL-01 |
+| ISO-08 | Listagem, lista do dia, cobertura e CSV sem linha de B | ISO-API-02, ISO-API-09, ISO-EXP-01 |
+| ISO-09 | Papéis sem BYPASSRLS, superusuário ou posse | ISO-DB-06 |
+| ISO-10 | `raw_key` só para o sanitizador | ISO-DB-10 |
+| ISO-11 | Claim por tipo de papel e contexto após o claim | ISO-JOB-06, ISO-JOB-07 |
+| ISO-12 | Tabelas append-only | ISO-DB-11 |
+| ISO-13 | Migrations reversíveis com RLS e grants | ISO-DB-12 |
+
+Os 13 casos têm destino; nenhum foi descartado. ISO-06, ISO-10, ISO-11, ISO-12 e ISO-13 não existiam no catálogo do A6 e geraram casos novos. O A2 mantém os `CT-*`, que são testes de contrato.
 
 ## 2. Plano de CI por etapas
 
-O R1 pede, em T01, "Pytest, auditoria de dependências, secrets e lint", e no §5 "dependências, SBOM, vulnerabilidades e segredo no CI". O que segue é a ordem e o que cada etapa bloqueia. **Nenhuma ferramenta está escolhida.** As opções listadas são candidatas a avaliar em T01 por licença, manutenção e encaixe na stack; nada sobre elas foi verificado nesta sessão. A escolha vira ADR.
+O R1 pede, em T01, "Pytest, auditoria de dependências, secrets e lint", e no §5 "dependências, SBOM, vulnerabilidades e segredo no CI". O que segue é a ordem e o que cada etapa bloqueia. **Nenhuma ferramenta está escolhida.** As opções listadas são candidatas a avaliar em T01 por licença, manutenção e encaixe na stack; só o que consta do §2.1 foi conferido em documentação oficial, e o restante segue **não verificado**. A escolha vira ADR.
 
 | # | Etapa | O que verifica | Bloqueia | Opções a avaliar |
 |---|---|---|---|---|
@@ -110,7 +181,7 @@ O R1 pede, em T01, "Pytest, auditoria de dependências, secrets e lint", e no §
 | 3 | Lint e formatação | Estilo e erros estáticos em Python, Kotlin e TypeScript | Merge | Python: Ruff ou Flake8 com Black; Kotlin: ktlint ou detekt; TypeScript: ESLint com Prettier ou Biome |
 | 4 | Tipos | Tipagem estática onde a linguagem a oferece | Merge | mypy ou pyright; tsc |
 | 5 | Testes unitários | Pytest, testes Kotlin puros, Vitest | Merge | As citadas no R1 |
-| 6 | Testes de integração e isolamento | Banco PostGIS e storage compatível reais e efêmeros; migrations do zero e reversão; catálogo ISO-DB, ISO-API, ISO-STO, ISO-JOB disponíveis na fase | Merge. Falha de qualquer `ISO-*` nunca é dispensável | Serviços efêmeros do executor de CI ou contêineres de teste |
+| 6 | Testes de integração e isolamento | Banco PostGIS e storage compatível reais e efêmeros; migrations do zero e reversão; casos `ISO-*` do §1 disponíveis na fase | Merge. Falha de qualquer `ISO-*` nunca é dispensável | Serviços efêmeros do executor de CI ou contêineres de teste |
 | 7 | Mudança da OpenAPI | O contrato gerado pelo código é igual a docs/protocols/openapi.yaml; o digest confere com o arquivado em T01; mudança incompatível é sinalizada | Merge, salvo aprovação registrada do integrador (dono do contrato, handoff) | Comparação de digest (mínimo); oasdiff ou openapi-diff para classificar incompatibilidade |
 | 8 | Auditoria de dependências | Vulnerabilidades conhecidas nas dependências travadas (pip, npm, Gradle) e na imagem base | Merge para crítica e alta pertinentes (R1 §5 e §9). Média e baixa geram registro com prazo | pip-audit, OSV-Scanner, npm audit, Trivy, Grype, OWASP Dependency-Check |
 | 9 | Licenças de dependências | Licença de cada dependência contra uma lista aceita | Merge quando aparecer licença fora da lista, até decisão do integrador | Relatório do próprio SBOM; ferramentas de licença por ecossistema |
@@ -118,7 +189,21 @@ O R1 pede, em T01, "Pytest, auditoria de dependências, secrets e lint", e no §
 | 11 | Ponta a ponta | Playwright com dois tenants (T07); fluxo sintético captura → ocorrência (R1 §9) | Merge na branch principal; pode rodar só em PRs que tocam painel ou API | Playwright (R1) |
 | 12 | Agendada | Reexecuta 2, 8 e 10 sobre a branch principal, pois vulnerabilidades novas surgem sem mudança de código | Abre registro; não bloqueia | As mesmas |
 
-Regras gerais propostas:
+### 2.1. O que foi conferido sobre as ferramentas
+
+Consulta em 2026-12-22, por WebFetch, que devolveu cópias armazenadas na data indicada. Nada foi instalado nem executado. Nenhuma versão corrente foi confirmada.
+
+| Ferramenta | Conferido na documentação oficial | Cópia de | Fonte |
+|---|---|---|---|
+| gitleaks | Licença MIT; varre o histórico do git; tem gancho de pre-commit. O projeto se declara completo em recursos, com correções só de segurança daqui em diante, e aponta um sucessor. Pesa na escolha | 2026-10-30 | https://github.com/gitleaks/gitleaks |
+| OSV-Scanner | Lê requirements.txt, poetry.lock e uv.lock; package-lock.json, pnpm-lock.yaml e yarn.lock; gradle.lockfile. Também examina imagem de contêiner | 2026-12-22 | https://google.github.io/osv-scanner/supported-languages-and-lockfiles/ |
+| oasdiff | Classifica mudanças em ERR, WARN e INFO; `--fail-on` faz o comando terminar com código 1 | 2026-10-08 | https://github.com/oasdiff/oasdiff/blob/main/docs/BREAKING-CHANGES.md |
+| oasdiff e OpenAPI 3.1 | Suporte geral a partir da v1.15.0. A proposta do A2 usa 3.1.0 | 2026-10-12 | https://github.com/oasdiff/oasdiff/blob/main/docs/OPENAPI-31.md |
+
+**Não verificado:** trufflehog, detect-secrets, a varredura nativa do provedor, todos os itens das etapas 3, 4 e 9, openapi-diff, pip-audit, npm audit, Trivy, Grype, OWASP Dependency-Check, Syft, geradores CycloneDX e Playwright. Inclui licença, versão, manutenção e capacidade de cada um. Conferir no T01, antes do ADR de escolha.
+
+### 2.2. Regras gerais propostas
+
 - O CI usa só fixtures sintéticas e nunca recebe credencial de staging ou de produção (R1 §5).
 - Ações e imagens de terceiros no CI fixadas por digest, pela mesma razão de SUP-05.
 - Etapa que falha por indisponibilidade externa é reexecutada; não é marcada como aprovada.

@@ -4,7 +4,7 @@
 - **Agente:** A4 — Geodados/Fluxo
 - **Status:** PROPOSTA, não congelada (Gate 0 pendente). Nenhum código de produto foi criado.
 - **Data:** 2026-12-22
-- **Commit base:** bad80f6
+- **Commit base:** bad80f6; revisão 2 sobre e9dce5d, conforme o [ADR-0002](../../adr/ADR-0002-decisoes-de-contrato-para-t01.md), que prevalece em caso de conflito
 - **Fontes:** R1 §2, §3, §4, T05, T06; R1.1 §4, §5; handoff (prompt do A4).
 
 > **SINTÉTICO.** Todos os valores numéricos deste documento são sintéticos e calculados por script. Não há medição de campo, calibração real, PostGIS executado nem resultado de bancada. As metas do R1 aparecem como propostas, não como resultados.
@@ -13,10 +13,16 @@
 
 Script de rascunho, fora do repositório e não versionado: `/home/claude/scratch/a4/verifica_a4.py` (Python 3.13.18, só biblioteca padrão). Reproduzir: `python3 /home/claude/scratch/a4/verifica_a4.py`. SHA-256 do script `a194c9c4…2aba0`; da saída `29c2ed19…fc46d`. A saída completa segue na devolução ao integrador.
 
-- **Distância:** inversa de Vincenty no elipsoide WGS84, implementada no script. Controle: linha Flinders Peak–Buninyong, valor publicado 54 972,271 m, obtido 54 972,271 m. É a geodésica do mesmo elipsoide que o `geography` do PostGIS usa por padrão; a igualdade com o `ST_Distance`/`ST_DWithin` reais **não foi verificada** (sem PostGIS neste ambiente) e fica para T05.
+Os números da revisão 2 (A-01/A-02 com câmera declarada, A-15 a A-17, P-11 a P-14, S-12b a S-18) vêm de `/home/claude/scratch/a4/verifica_a4_r2.py`, que reaproveita as funções do primeiro sem alterá-lo:
+
+- script: SHA-256 `01609f2b7a0ee268172a69ebcea5f2e405bcdc09284804008fb897af937e5ea2`
+- saída: SHA-256 `65963ef3a4f5790e01203fe02176d5bacf7c73a18b7cd39494416da0d3c9cb52`
+
+- **Distância:** inversa de Vincenty no elipsoide WGS84, implementada no script. Controle: linha Flinders Peak–Buninyong, valor publicado 54 972,271 m, obtido 54 972,271 m. Fonte: ICSM, [GDA Technical Manual v2.4](https://icsm.gov.au/sites/default/files/2017-09/gda-v_2.4_0.pdf), cap. 4, p. 18; mesmo valor no [GDA2020 Technical Manual v1.1.1](https://icsm.gov.au/sites/default/files/GDA2020TechnicalManualV1.1.1.pdf), tabela 5.1, p. 51 (consultados em 2026-12-22). Os manuais definem o datum sobre o GRS80, não o WGS84; recalculada no GRS80, a linha difere 0,0001 mm, então o controle vale para os dois. É a geodésica do mesmo elipsoide que o `geography` do PostGIS usa por padrão; a igualdade com o `ST_Distance`/`ST_DWithin` reais **não foi verificada** (sem PostGIS neste ambiente) e fica para T05.
 - **Haversine** (R = 6 371 008,8 m) foi calculada em paralelo. Na latitude dos exemplos, para 8 m: +0,400 % no eixo norte–sul, +0,118 % a 45°, −0,165 % no eixo leste–oeste. São até 3,2 cm em 8 m. Um teste de fronteira com margem menor que isso daria resultado diferente conforme a fórmula.
 - **Coordenadas** arredondadas a 7 casas decimais (1,11 cm em latitude; 1,02 cm em longitude). Por isso as distâncias conferidas diferem do valor nominal em até cerca de 1 cm.
 - **Ponto base sintético P0:** lat −23,5505000, lon −46,6333000 (o mesmo do exemplo de metadata do R1). Nele: 110 751,774 m por grau de latitude e 102 102,072 m por grau de longitude.
+- **Vocabulário (D-01):** "entulho" no texto é a classe `descarte_irregular` do contrato; "buraco" é `buraco`.
 
 ## 1. Método inicial de localização do objeto (R1 §4)
 
@@ -24,7 +30,7 @@ Script de rascunho, fora do repositório e não versionado: `/home/claude/scratc
 
 | Origem | Campos |
 |---|---|
-| Captura (`photos`) | `capture_point` (lat, lon), `accuracy_m`, `heading_deg`, `speed_mps`, `captured_at`, `gps_at`, `width`, `height` |
+| Captura (`photos`) | `capture_point` (lat, lon), `accuracy_m`, `heading_deg`, `speed_mps`, `captured_at`, `gps_at`, `width`, `height`; opcionais (D-12): `fix_age_ms`, `heading_accuracy_deg`, `heading_source` |
 | Detecção | `bbox` normalizada (x_min, y_min, x_max, y_max), y para baixo, origem no canto superior esquerdo |
 | Calibração (`camera_profiles`) | altura `h`, inclinação para baixo `θ`, distância focal em pixels `f` (ou HFOV), ponto principal (cx, cy), faixa calibrada [d_min, d_max] e limite lateral |
 
@@ -33,7 +39,7 @@ Script de rascunho, fora do repositório e não versionado: `/home/claude/scratc
 1. Piso plano e horizontal entre a câmera e o objeto, na altura da base do veículo.
 2. Câmera pinhole calibrada, sem distorção residual, sem rolagem, eixo óptico alinhado ao eixo do veículo.
 3. `heading_deg` é a direção do eixo do veículo, em graus a partir do norte verdadeiro, sentido horário, domínio [0, 360). Em curva isso é falso.
-4. A posição GNSS é a posição da câmera no instante da foto (antena e câmera no mesmo aparelho).
+4. A posição GNSS, avançada pela idade do fix (seção 1.5), é a posição da câmera no instante da foto (antena e câmera no mesmo aparelho). O avanço supõe trajetória reta e velocidade constante desde o fix.
 5. O centro inferior da caixa toca o piso. Para buraco, esse ponto é a borda mais próxima da cavidade, não o centro: há viés de meio comprimento do objeto.
 
 ### 1.3 Fórmulas
@@ -70,6 +76,8 @@ Em P0: M = 6 345 609,230 m; N_v = 6 381 547,990 m.
 
 `uncertainty_m = raiz(accuracy_m² + σ_long² + σ_transv²)`, com `σ_long = h/sen²δ · σ_θ` (δ = atan(h/frente)) e `σ_transv = distância · σ_ψ`. Os valores de σ_θ e σ_ψ vêm da calibração; nos exemplos usei σ_θ = 1° e σ_ψ = 5° (SINTÉTICO). Não inclui erro do plano do piso nem do detector. A bancada (seção 6) deve substituir essa fórmula por erro medido por faixa de distância.
 
+**Por que a soma é quadrática aqui e linear no fallback (proposta, não medida).** Com projeção, os três termos são tratados como erros aleatórios, independentes e de média zero em torno do ponto estimado; por isso a raiz da soma dos quadrados. Sem heading, a posição mostrada é a da câmera. A distância até o objeto e o deslocamento desde o fix passam a ser afastamentos de tamanho conhecido e direção desconhecida, não ruído em torno de zero. Eles podem se alinhar, então são somados: `uncertainty_m = accuracy_m + distância no piso + speed_mps × idade do fix`. É uma escolha conservadora pela desigualdade triangular. Não é limite máximo, porque `accuracy_m` também é estimativa.
+
 Sensibilidade com os parâmetros sintéticos da seção 2:
 
 | Distância à frente | 1° de erro de inclinação | 5° de erro de heading | 1 px em v |
@@ -88,16 +96,18 @@ O erro longitudinal cresce com o quadrado da distância. Isso justifica limitar 
 |---|---|---|
 | `den ≤ 0` (ponto na linha do horizonte ou acima) | `sem_intersecao_piso` | posição da câmera; incerteza desconhecida (nula) |
 | `frente` fora de [d_min, d_max] ou `|direita|` acima do limite | `fora_alcance_calibrado` | posição da câmera; incerteza desconhecida |
-| heading nulo, não finito ou fora de [0, 360) | `heading_invalido` | posição da câmera; incerteza = `accuracy_m` + distância no piso |
+| heading nulo, não finito ou fora de [0, 360) | `heading_invalido` | posição da câmera, sem avanço; incerteza = `accuracy_m` + distância no piso + `speed_mps` × idade do fix (soma linear, seção 1.4) |
 | `y_max` na borda inferior da imagem | `bbox_cortada_embaixo` | calcula, mas marca: a distância fica superestimada |
 | perfil sem calibração registrada | `calibracao_ausente` | posição da câmera; incerteza desconhecida |
 | `accuracy_m` acima do limite de qualidade | `gps_baixa_qualidade` | calcula; não permite associação automática (seção 3) |
-| `|captured_at − gps_at|` acima do limite | `fix_defasado` | calcula; soma `speed_mps·Δt` à incerteza |
+| idade do fix acima de 2 s (não deveria passar do gate do aparelho) ou idade/velocidade ausente | `fix_defasado` | calcula; não permite associação automática (proposta) |
 | entulho fora da pista (lateral) | `projecao_lateral_aproximada` | calcula; tratar como aproximação (R1 §4) |
 
-No fallback, `method = "capture_point"`; no cálculo normal, `method = "ground_plane_v0"`. O GPS bruto da câmera fica sempre em `photos.capture_point`, separado da estimativa.
+`position_method` (D-03) vale `capture_point` no fallback, `ground_plane_v0` no cálculo normal e `manual` quando uma pessoa corrige o ponto (`corrigir`). É gravado em `detections` e `occurrences`. O GPS bruto da câmera fica sempre em `photos.capture_point`, separado da estimativa.
 
-Defasagem captura/GPS: no exemplo do R1 (8,2 m/s, 123 ms) o veículo anda 1,009 m entre o fix e a foto. No limite do gate do R1 (fix de até 2 s) seriam 16,4 m a 8,2 m/s e 2,78 m a 5 km/h. Proposta: avançar a posição da câmera `speed_mps·Δt` ao longo do heading antes da projeção. Os exemplos abaixo usam Δt = 0.
+Defasagem captura/GPS: no exemplo do R1 (8,2 m/s, 123 ms) o veículo anda 1,009 m entre o fix e a foto. No limite do gate do R1 (fix de até 2 s) seriam 16,4 m a 8,2 m/s e 2,78 m a 5 km/h.
+
+**Compensação (D-20).** O fix de até 2 s é mantido. Com heading válido, a posição da câmera avança `s = speed_mps × idade do fix` ao longo do heading antes da projeção: `E = (s + frente)·sen ψ + direita·cos ψ` e `N = (s + frente)·cos ψ − direita·sen ψ`. Sem heading válido não há avanço, e `s` soma na incerteza. A idade vem de `fix_age_ms` (relógio monotônico, D-12); usar `captured_at − gps_at` quando o campo faltar é proposta. O avanço não altera `photos.capture_point`. P-01 a P-10 usam idade 0; P-11 a P-14 (seção 2.1) usam idade maior que 0.
 
 ### 1.6 O que o método NÃO sustenta
 
@@ -133,15 +143,29 @@ Leitura dos casos:
 - **Reprojeção.** Piso (10; 2) → pixel (1231,727; 491,395) → piso (10,000000; 2,000000).
 - **Tolerância sugerida para o teste T05:** 0,05 m na distância projetada e 2 cm na conferência geodésica.
 
+### 2.1 Compensação do deslocamento desde o fix (D-20) — SINTÉTICO
+
+Mesmo perfil. Fix em P0. Em P-11 a P-13 a bbox é a de P-01 (objeto a 10 m) e `accuracy_m` = 4,0. Em P-14 a bbox é 0,47; 0,6677; 0,53; 0,7077 (objeto a 4 m) e `accuracy_m` = 3,0.
+
+| ID | heading | speed; idade do fix | s | Saída (E; N) = lat; lon | Incerteza | `position_method` |
+|---|---:|---|---:|---|---:|---|
+| P-11 | 0° | 8,2 m/s; 2 000 ms | 16,400 m | (0; 26,400) = −23,5502616; −46,6333000 | 4,29 m | `ground_plane_v0` |
+| P-12 | 90° | 8,2 m/s; 123 ms | 1,009 m | (11,008; 0) = −23,5505000; −46,6331922 | 4,29 m | `ground_plane_v0` |
+| P-13 | nulo | 8,2 m/s; 2 000 ms | 16,400 m | P0 (fallback) | 4,0 + 10,0 + 16,4 = 30,40 m | `capture_point` |
+| P-14 | nulo | 1,4 m/s; 500 ms | 0,700 m | P0 (fallback) | 3,0 + 4,0 + 0,7 = 7,70 m | `capture_point` |
+
+O D-20 não soma incerteza quando há heading, embora o avanço herde o erro dele: com σ_ψ = 5°, são 1,43 m a mais de erro transversal em P-11, e a incerteza iria de 4,29 para 4,79 m. A bancada deve dizer se esse termo entra.
+
 ## 3. Catálogo de casos de associação (R1 T05) — SINTÉTICO
 
 ### 3.1 Regra de decisão proposta (`assoc-v0`)
 
-Parâmetros (todos propostas a calibrar): raio `r` = 8 m (R1; só vale depois do teste de localização); incerteza máxima para decisão automática `U_auto` = 8 m; diferença máxima de heading 45°; afastamento lateral máximo entre corredores de captura 3,5 m; raio de deslocamento de entulho `r_mov` = 20 m.
+Parâmetros (todos propostas a calibrar): raio `r` = 8 m (R1; parâmetro, com valor final definido na bancada do T05, D-20); incerteza máxima para decisão automática `U_auto` = 8 m, inclusive (D-20; condição necessária, não suficiente); diferença máxima de heading 45°; afastamento lateral máximo entre corredores de captura 3,5 m; raio de deslocamento de entulho `r_mov` = 20 m.
 
-1. **Idempotência.** Detecção já vinculada devolve a decisão anterior, sem novo vínculo nem evento.
+1. **Idempotência.** Detecção já vinculada, ou já com pendência em `review_items`, devolve a decisão anterior, sem novo vínculo nem evento.
 2. **Candidatas.** Ocorrências do mesmo `tenant_id` e do mesmo tipo, dentro de `ST_DWithin(estimate_point, candidate_point, r)`. Nunca consultar outro tenant. Ocorrência criada por outra detecção da mesma foto e execução não é candidata: duas caixas na mesma imagem são objetos distintos.
-3. **Qualidade insuficiente** (flag de fallback, incerteza nula ou acima de `U_auto`): buscar com `r + uncertainty_m`. Havendo candidata → **revisão humana**. Sem candidata → **nova ocorrência** em `candidate`, com a flag.
+   - **Rejeitadas (ADR-0002).** Ocorrências `rejected` entram na busca. Se houver alguma no raio usado (`r`, ou o ampliado da regra 3) → **revisão**, mesmo que exista outra candidata ativa. Prevalece sobre as regras 4 a 6 e impede a criação de ocorrência.
+3. **Qualidade insuficiente** (flag de fallback, `gps_baixa_qualidade`, `fix_defasado`, incerteza nula ou acima de `U_auto`): buscar com `r + uncertainty_m`. Havendo candidata → **revisão humana**. Sem candidata → **nova ocorrência** em `candidate`, com a flag.
 4. **Qualidade suficiente, nenhuma candidata em `r`:** **nova ocorrência**. Exceção para entulho: candidata entre `r` e `r_mov` → **revisão** (possível deslocamento).
 5. **Duas ou mais candidatas em `r`:** **revisão**. Não escolher a mais próxima.
 6. **Exatamente uma candidata:**
@@ -149,14 +173,31 @@ Parâmetros (todos propostas a calibrar): raio `r` = 8 m (R1; só vale depois do
    - `repair_reported` e foto capturada depois do reporte → **revisão** (reparo contestado). Foto anterior → **associar** como histórica.
    - heading difere mais de 45° de todas as observações já vinculadas → **revisão**.
    - corredor de captura afastado mais de 3,5 m, ou via diferente quando houver esse dado → **revisão**.
+   - **mesma foto (ADR-0002):** outra detecção da mesma foto e execução também seria associada a essa ocorrência → só uma é associada; as demais vão a **revisão**. Proposta para o resultado não depender da ordem da fila: associar a de menor distância e, no empate, a de menor `ordinal`. Exige que todas as detecções da execução estejam gravadas antes da associação.
    - caso contrário → **associar**.
 7. **Concorrência.** Os passos 1 a 6 rodam em uma transação com lock por (tenant, classe), como pede o R1.
 
-"Revisão" não cria ordem de serviço nem une nada: registra a pendência com as candidatas e o motivo. Onde essa pendência é gravada é pergunta aberta (seção 7).
+**Onde cada resultado é gravado (D-07, D-08 e regra de vínculo do ADR-0002).**
+
+| Resultado | Gravação |
+|---|---|
+| Nova ocorrência ou associar | `occurrence_observations` com `link_type = observacao` |
+| Associar como histórica | `occurrence_observations` com `link_type = historica`; estado inalterado |
+| Revisão | uma linha em `review_items` (detecção, motivo, estado) e uma em `review_candidates` por ocorrência candidata. Não cria ocorrência, vínculo nem ordem de serviço |
+| Revisão resolvida como a mesma ocorrência | vínculo `observacao`; se a decisão for `reabrir`, vínculo `reabertura` |
+| Foto posterior sem detecção (V1) | `occurrence_photo_links` com `link_type = verificacao`; não gera `review_items`, que exige detecção |
+
+`UNIQUE (tenant_id, detection_id)` em `occurrence_observations`: uma detecção tem no máximo um vínculo. `unir` e `separar` movem o vínculo, e o histórico fica em `occurrence_events`. Para o retry não duplicar pendência, proponho a mesma unicidade em `review_items`.
+
+Motivos propostos para `review_items` (lista a fechar no T01): `qualidade_insuficiente`, `proxima_de_rejeitada`, `candidatas_multiplas`, `mesma_foto`, `direcao_divergente`, `corredor_divergente`, `possivel_deslocamento`, `reparo_contestado`, `possivel_reabertura`. Se mais de um couber, grava-se o da primeira regra acionada, e os demais vão no evento.
 
 ### 3.2 Casos
 
-Convenções: coordenadas em metros (E; N) a partir de P0 e em graus. Salvo indicação, tenant `T-A`, classe buraco, via norte–sul, heading 0°, `accuracy_m` 4,0, incerteza 4,29 m, mesmo corredor de captura, ocorrência existente `O1` em P0 no estado `confirmed`. Distâncias são Vincenty sobre as coordenadas arredondadas.
+Convenções: coordenadas em metros (E; N) a partir de P0 e em graus. Salvo indicação, tenant `T-A`, classe buraco, via norte–sul, heading 0°, `accuracy_m` 4,0, incerteza 4,29 m, mesmo corredor de captura, câmera 10 m antes do objeto e sem afastamento lateral (é essa distância que dá os 4,29 m), idade do fix 0, ocorrência existente `O1` em P0 no estado `confirmed`. Distâncias são Vincenty sobre as coordenadas arredondadas.
+
+Câmera declarada onde a convenção não serve: em A-01, A-02, A-01E e A-02E ela está em E = 3 m, com corredor a 3 m do de O1 (limite 3,5 m) e objeto 10 m à frente e 3,84; 4,02; 4,90; 5,10 m à direita (limite 6 m). A incerteza passa a 4,30 m nos dois primeiros e 4,31 m nos dois últimos.
+
+**Fronteira (D-19).** A-01 e A-02 e suas variantes são `r − 0,1 m` e `r + 0,1 m`, e o teste lê `r` da configuração. A regra não tem tolerância; o afastamento de 0,1 m existe só no teste. Nos três eixos, Vincenty e Haversine dão a mesma decisão.
 
 | ID | Entrada | Distância conferida | Decisão esperada | Justificativa |
 |---|---|---|---|---|
@@ -168,9 +209,9 @@ Convenções: coordenadas em metros (E; N) a partir de P0 e em graus. Salvo indi
 | A-04 | Cruzamento. Veículo na via leste–oeste (heading 90°); detecção em (5; 0) = −23,5505000; −46,6332510. O1 só tem observações com heading 0° | 5,003 m | **Revisão** | Candidata única, mas direção difere 90° (> 45°). |
 | A-05 | Vias paralelas. O1 foi vista da câmera C1 (0; −10) = −23,5505903; −46,6333000. Nova detecção em (7; 2) = −23,5504819; −46,6332314, vista da câmera C2 (7; −8) = −23,5505722; −46,6332314, heading 0° | 7,285 m; corredores afastados 7,000 m | **Revisão** | Dentro do raio e mesma direção, mas corredor afastado mais de 3,5 m. Sem dado de via, só esse sinal separa as pistas. |
 | A-06 | Duas cavidades. O1 em P0 e O2 em (0; 3) = −23,5504729; −46,6333000. Detecção em (0,5; 1,5) = −23,5504865; −46,6332951 | O1–O2 3,001 m; detecção a 1,577 m de O1 e 1,587 m de O2 | **Revisão** | Duas candidatas no raio; não unir. |
-| A-06b | Sem ocorrências. Uma mesma foto traz duas detecções de buraco, em P0 e em (0; 3) | 3,001 m | **Duas novas ocorrências** | Caixas distintas na mesma imagem são objetos distintos; a segunda não se associa à ocorrência criada pela primeira. |
+| A-06b | Sem ocorrências. Uma mesma foto traz duas detecções de buraco, em P0 e em (0; 3) | 3,001 m | **Duas novas ocorrências** | Caixas distintas na mesma imagem são objetos distintos; a segunda não se associa à ocorrência criada pela primeira. O ADR-0002 limita a associação, não a criação; leitura a confirmar (seção 7.3). |
 | A-07 | Lados opostos. O1' em (1,75; 0) = −23,5505000; −46,6332829, vista com heading 0°. Detecção em (−1,75; 1) = −23,5504910; −46,6333171, vista com heading 180° | 3,631 m | **Revisão** | Dentro do raio, direção difere 180°. Pode ser o mesmo buraco em rua estreita ou outro na faixa oposta. |
-| A-08 | Baixa qualidade. Detecção em (0; 5) = −23,5504549; −46,6333000 com `accuracy_m` 14 (passa no gate de captura de 15 m) | 4,995 m; incerteza 14,08 m | **Revisão** | Incerteza acima de `U_auto`; há candidata no raio ampliado de 22,08 m. |
+| A-08 | Baixa qualidade. Detecção em (0; 5) = −23,5504549; −46,6333000 com `accuracy_m` 14 (passa no gate de captura de 15 m). Câmera em (0; −5), objeto 10 m à frente | 4,995 m; incerteza 14,08 m | **Revisão** | Incerteza acima de `U_auto`; há candidata no raio ampliado de 22,08 m. |
 | A-08b | Igual a A-08, mas a única ocorrência do tenant está em (0; 35) = −23,5501840; −46,6333000 | 30,003 m | **Nova ocorrência** (com flag) | Nenhuma candidata no raio ampliado de 22,08 m. |
 | A-09 | Concorrentes. Sem O1; existem O1'' em (0; 2) = −23,5504819; −46,6333000 e O2'' em (0; −7) = −23,5505632; −46,6333000. Detecção em P0 | 2,005 m e 7,000 m; O1''–O2'' 9,004 m | **Revisão** | Duas candidatas no raio, embora uma esteja bem mais perto. |
 | A-10 | Mesma `detection_id` do caso A-01 processada de novo (retry do job) | — | **Associar** (decisão idêntica) | Idempotente: um vínculo, um evento, contagem de observações inalterada. |
@@ -179,11 +220,21 @@ Convenções: coordenadas em metros (E; N) a partir de P0 e em graus. Salvo indi
 | A-11b | Dois workers processam a mesma `detection_id` (lease vencido) | — | **Associar** uma vez | A unicidade ocorrência/detecção garante um vínculo; o segundo recebe a decisão existente. |
 | A-12 | Reaparecimento. O1 em `verified_closed`. Detecção em (3; 0) = −23,5505000; −46,6332706, capturada 10 dias depois da verificação | 3,002 m | **Revisão** (candidata a reabertura) | Não reabre nem cria ocorrência sozinha. O operador decide `reabrir`. |
 | A-12b | Igual a A-12, mas a foto foi capturada antes do reporte de reparo e subiu atrasada (fila offline) | 3,002 m | **Associar** como histórica | Evidência anterior ao reparo não é reaparecimento. Estado inalterado. |
-| A-13 | Entulho. Ocorrência de entulho em (4; 0) = −23,5505000; −46,6332608. Detecção de entulho em (4; 12) = −23,5503916; −46,6332608 | 12,005 m | **Revisão** (possível deslocamento) | Fora de `r`, dentro de `r_mov` = 20 m. |
+| A-13 | Entulho. Ocorrência de `descarte_irregular` em (4; 0) = −23,5505000; −46,6332608. Detecção de `descarte_irregular` em (4; 12) = −23,5503916; −46,6332608 | 12,005 m | **Revisão** (possível deslocamento) | Fora de `r`, dentro de `r_mov` = 20 m. |
 | A-13b | Mesma geometria de A-13, classe buraco | 12,005 m | **Nova ocorrência** | Buraco não se desloca. |
-| A-14 | O1 (buraco) em P0; detecção de entulho em P0 | 0,000 m | **Nova ocorrência** de entulho | Classe diferente não é candidata. |
+| A-14 | O1 (buraco) em P0; detecção de `descarte_irregular` em P0 | 0,000 m | **Nova ocorrência** de `descarte_irregular` | Classe diferente não é candidata. |
+| A-15 | Mesma foto, câmera em (0; −10), heading 0°. D1 em (0; 1) = −23,5504910; −46,6333000 e D2 em (1,5; 3) = −23,5504729; −46,6332853. Só existe O1 | D1–O1 0,997 m; D2–O1 3,356 m; D1–D2 2,504 m | D1: **associar**. D2: **revisão** (`mesma_foto`, candidata O1) | No máximo uma detecção por foto e execução na mesma ocorrência. Incertezas 4,39 e 4,67 m, ambas suficientes. |
+| A-15b | Igual a A-15, com D2 processada antes de D1 | idem | Idêntica a A-15 | O resultado não depende da ordem da fila. |
+| A-15c | Igual a A-15, mas D1 e D2 vêm de fotos diferentes, com a mesma posição de câmera | idem | **Associar** as duas a O1 | A restrição é por foto e execução. |
+| A-16 | O1 (buraco) está `rejected` em P0. Nova detecção de buraco em (2; 1) = −23,5504910; −46,6332804 | 2,236 m | **Revisão** (`proxima_de_rejeitada`, candidata O1) | Não recria o mesmo falso positivo. O1 continua `rejected`, e nenhuma ocorrência nasce. |
+| A-16b | O1 `rejected` em P0; detecção na posição de A-02 | 8,101 m | **Nova ocorrência** | Fora do raio da rejeitada. |
+| A-16c | Igual a A-16, com ocorrência ativa O2 em (0; 4) = −23,5504639; −46,6333000 | 2,236 m de O1; 3,607 m de O2 | **Revisão** (`proxima_de_rejeitada`, candidatas O1 e O2) | A rejeitada no raio impede a associação automática a O2. |
+| A-16d | O1 `rejected` é buraco; detecção de `descarte_irregular` em (2; 1) | 2,236 m | **Nova ocorrência** | A regra vale por município e classe. Leitura a confirmar: o ADR não cita a classe. |
+| A-17 | Detecção de P-11 (heading 0°, 8,2 m/s, fix de 2 000 ms). O1 em (0; 26,4) = −23,5502616; −46,6333000 | 0,000 m com avanço; 16,402 m sem avanço | **Associar** | Sem a compensação, a detecção cairia em (0; 10) e criaria uma duplicata. |
+| A-17b | Detecção de P-13: igual a A-17, sem heading | 26,403 m de P0 a O1 | **Revisão** (`qualidade_insuficiente`) | Incerteza 30,40 m; O1 está no raio ampliado de 38,40 m. |
+| A-17c | Detecção de P-14, sem heading. O1 em (0; 4) = −23,5504639; −46,6333000 | 3,998 m | **Revisão** (`qualidade_insuficiente`) | A incerteza de 7,70 m cabe em `U_auto`, mas sem heading não dá para conferir direção nem corredor. |
 
-Invariantes a testar em todos os casos: nenhuma detecção vinculada a duas ocorrências ativas; nenhuma linha de outro tenant lida ou gravada; toda decisão gera evento com regra, versão, raio, candidatas e motivo; rollback não deixa vínculo órfão.
+Invariantes a testar em todos os casos: nenhuma detecção com mais de um vínculo; no máximo uma associação automática por foto, execução e ocorrência; nenhuma pendência com ocorrência criada por ela; nenhuma linha de outro tenant lida ou gravada; toda decisão gera evento com regra, versão, raio, candidatas e motivo; rollback não deixa vínculo órfão.
 
 ## 4. Regra de prioridade (R1 §4, T06)
 
@@ -191,11 +242,13 @@ Invariantes a testar em todos os casos: nenhuma detecção vinculada a duas ocor
 
 `bruto = 35·g + 20·c + 15·p + 20·i + 10·r`, com gravidade `g`, classe/via `c`, proximidade de equipamento público `p`, idade `i` e reincidência `r`, cada um em [0, 1]. `score` = `bruto` arredondado para inteiro, de 0 a 100.
 
-- **Idade:** `i = min(dias/30; 1)`, dias fracionários desde `first_seen_at`. Idade negativa (relógio errado) vira 0.
-- **Reincidência:** `r = min(n; 3)/3`, com `n` = observações confirmadas.
+- **Idade:** `i = min(dias/30; 1)`, dias fracionários desde `first_seen_at` ou desde a última reabertura, congelada no reporte de reparo (D-05). Os instantes de reabertura e reparo vêm de `occurrence_events` (D-09). Idade negativa (relógio errado) vira 0.
+- **Reincidência (D-05):** `r = min(n; 3)/3`, com `n` = turnos distintos com detecção vinculada. Várias fotos do mesmo turno, reprocessamento e pendência em revisão não aumentam `n`.
+- **Gravidade (D-05):** 0, 0,5 ou 1, informada em `confirmar`; antes disso, desconhecida.
 - **Pesos:** inteiros, não negativos, soma exatamente 100; senão a configuração é rejeitada.
 - **Fator fora de [0, 1] ou não finito:** rejeitado, não truncado.
-- **Fator desconhecido:** entra com o valor neutro e é listado em `unknown_factors` no resultado e em `priority_factors`.
+- **Fator desconhecido:** vale 0,5 e é sinalizado (D-04). `priority_factors` guarda `{value, known}` por fator, mais `reference_at`; para o desconhecido, `{value: 0.5, known: false}`.
+- **Arredondamento (D-04):** meio para cima, em decimal.
 
 ### 4.2 Casos resolvidos (SINTÉTICO)
 
@@ -213,39 +266,48 @@ Invariantes a testar em todos os casos: nenhuma detecção vinculada a duas ocor
 | S-09 | peso 35,0 (float) | — | rejeitado | só inteiro |
 | S-10 | idade = 1,2 | — | rejeitado | `fator_invalido` |
 | S-11 | g = 0,5; p = 1; demais 0 | 32,5000 | 33 | `round()` do Python daria 32 |
-| S-12 | g = 0,7; c = 1; p desconhecido; 15 dias; 2 observações | 68,6667 | 69 | proximidade sinalizada |
+| S-12 | g = 0,7; c = 1; p desconhecido; 15 dias; 2 turnos | 68,6667 | 69 | proximidade sinalizada. Testa só a fórmula: `confirmar` não aceita g = 0,7 |
+| S-12b | como S-12, com g = 0,5 | 61,6667 | 62 | proximidade sinalizada |
+| S-13 | 3 fotos vinculadas, todas do mesmo turno; demais 0 | 3,3333 | 3 | n = 1 |
+| S-14 | 3 fotos vinculadas em 2 turnos; demais 0 | 6,6667 | 7 | n = 2 |
+| S-15 | mesma foto reprocessada, 2 detecções vinculadas; demais 0 | 3,3333 | 3 | n = 1 (caso A-10b) |
+| S-16 | 4 turnos; demais 0 | 10,0000 | 10 | satura em 3 |
+| S-17 | reparo reportado no dia 12, prioridade lida no dia 40; demais 0 | 8,0000 | 8 | idade congelada em 12 dias |
+| S-18 | reaberta no dia 40, lida no dia 46; demais 0 | 4,0000 | 4 | idade recomeça: 6 dias |
 
-Idade isolada (demais 0): 0 dia → 0; 15 dias → 10; 30 dias → 20; 45 dias → 20; −1 dia → 0. Reincidência isolada: 0 obs → 0; 1 → 3 (bruto 3,3333); 2 → 7 (6,6667); 3 → 10; 5 → 10.
+Idade isolada (demais 0): 0 dia → 0; 15 dias → 10; 30 dias → 20; 45 dias → 20; −1 dia → 0. Reincidência isolada, em turnos distintos: 0 → 0; 1 → 3 (bruto 3,3333); 2 → 7 (6,6667); 3 → 10; 5 → 10.
 
-### 4.3 Ambiguidades do R1 e resolução proposta
+### 4.3 Ambiguidades do R1 e situação após o ADR-0002
 
-| # | Ambiguidade | Opções calculadas | Proposta |
-|---|---|---|---|
-| 1 | Valor "neutro" do fator desconhecido | S-04: neutro 0 → 65; neutro 0,5 → 83; renormalizar pelos conhecidos → 100. S-05: 0 / 18 / 0 | **0,5**. Não favorece nem pune a falta de dado e mantém a escala. O teste "todos 0 → 0" vale só com fatores conhecidos. |
-| 2 | Arredondamento | meio para cima × meio para o par: divergem em S-04 e S-11 | **Meio para cima, em decimal**, para o painel e o worker darem o mesmo inteiro. |
-| 3 | Reincidência | `min(n;3)/3` (1 obs → 3 pontos) × `(n−1)/2` (1 obs → 0; 2 → 0,50; 3 → 1,00) | `min(n;3)/3`, leitura literal. A alternativa trata a primeira observação como não reincidente; decidir. |
-| 4 | O que conta como "observação confirmada" | por detecção, por foto ou por passagem (turno) | Contar fotos distintas de turnos distintos em ocorrência confirmada. Reprocessamento não conta (caso A-10b). |
-| 5 | "Classe/via" é um fator só | não há regra para combinar classe e tipo de via | Tabela por município (classe × tipo de via → 0..1), versionada com os pesos. Sem tipo de via confiável: desconhecido. |
-| 6 | Escala da gravidade | o R1 diz "classificação visual humana", sem níveis | Três níveis (baixa 0, média 0,5, alta 1) dados na revisão; antes da revisão, desconhecido. Todo candidato novo nasce com gravidade sinalizada. |
-| 7 | Início e fim da idade | `first_seen_at`, confirmação ou reabertura; congela em `repair_reported`? | Desde `first_seen_at`; após reabertura, desde o evento de reabertura; congelar ao reportar reparo. |
-| 8 | A idade depende de "agora" | `score(factors, weights)` não recebe relógio | Calcular `i` fora e passar em `factors`; registrar o instante de referência. A prioridade gravada envelhece: recalcular na lista do dia. |
+| # | Ambiguidade | Opções calculadas | Resolução | Situação |
+|---|---|---|---|---|
+| 1 | Valor "neutro" do fator desconhecido | S-04: neutro 0 → 65; neutro 0,5 → 83; renormalizar pelos conhecidos → 100. S-05: 0 / 18 / 0 | **0,5**. Não favorece nem pune a falta de dado e mantém a escala. O teste "todos 0 → 0" vale só com fatores conhecidos. | **Resolvido** (D-04) |
+| 2 | Arredondamento | meio para cima × meio para o par: divergem em S-04 e S-11 | **Meio para cima, em decimal**, para o painel e o worker darem o mesmo inteiro. | **Resolvido** (D-04) |
+| 3 | Reincidência | `min(n;3)/3` (1 obs → 3 pontos) × `(n−1)/2` (1 obs → 0; 2 → 0,50; 3 → 1,00) | `min(n;3)/3`. | **Resolvido** (D-05) |
+| 4 | O que conta como "observação confirmada" | por detecção, por foto ou por passagem (turno) | Turnos distintos com detecção vinculada (S-13 a S-16). | **Resolvido** (D-05) |
+| 5 | "Classe/via" é um fator só | não há regra para combinar classe e tipo de via | Tabela por município (classe × tipo de via → 0..1), versionada com os pesos. Sem tipo de via confiável: desconhecido. | **Aberto**: o ADR não trata; a tabela segue como proposta |
+| 6 | Escala da gravidade | o R1 diz "classificação visual humana", sem níveis | Três níveis (baixa 0, média 0,5, alta 1) dados em `confirmar`; antes disso, desconhecido. Todo candidato novo nasce com gravidade sinalizada. | **Resolvido** (D-05) |
+| 7 | Início e fim da idade | `first_seen_at`, confirmação ou reabertura; congela em `repair_reported`? | Desde `first_seen_at`; após reabertura, desde o evento de reabertura; congelar ao reportar reparo. | **Resolvido** (D-05), exceto a idade após `pedir_retorno`, **aberta** (seção 7.3) |
+| 8 | A idade depende de "agora" | `score(factors, weights)` não recebe relógio | Calcular `i` fora e passar em `factors`; registrar `reference_at`. A prioridade gravada envelhece: recalcular na lista do dia. | **Resolvido** o registro (D-04); **aberto** quando recalcular |
 
 Prioridade não é instrumento de multa ou sanção (R1).
 
 ## 5. Verificação de reparo e reabertura — tabela de decisão
 
+O "evento de referência" é o último `reportar_reparo`, `verificar` ou `reabrir` em `occurrence_events` (D-09). As decisões usam as ações do contrato após o D-06: `verificar`, `reabrir` e `pedir_retorno` são eventos da ocorrência; resolver uma pendência é `POST /v1/reviews/{id}/resolve` (D-18). `rejeitar` só vale de `candidate` para `rejected` e não se aplica a estas linhas.
+
 "Cobre a área" = o ponto da ocorrência cai na faixa calibrada da câmera naquela foto. Exemplos (SINTÉTICO, ocorrência em P0, faixa 3–20 m e ±6 m): câmera em (0; −10), heading 0° → frente 10,00 m, dentro; câmera em (0; −30) → 30,00 m, fora; câmera em (8; −10) → lateral −8,00 m, fora; câmera em (0; 10) com heading 180° ou em (−10; 0) com heading 90° → dentro da faixa, mas direção diferente da observação original (não basta).
 
 | # | Estado | Foto posterior ao evento de referência? | Cobre a área, direção ≤ 45° da original, foto `processed` sem flag de qualidade? | Detecção da classe no raio? | Resultado automático | Decisão humana possível |
 |---|---|---|---|---|---|---|
-| V1 | `repair_reported` | sim (após o reporte) | sim | não | Cria **candidato a verificação** com par antes/depois | confirmar → `verified_closed`; rejeitar; pedir retorno |
-| V2 | `repair_reported` | sim | sim | sim | **Revisão: reparo contestado** (regra 6) | manter reportado, devolver à execução ou rejeitar a detecção |
+| V1 | `repair_reported` | sim (após o reporte) | sim | não | Cria **candidato a verificação**: linha em `occurrence_photo_links` com `link_type = verificacao`, para o par antes/depois | `verificar` com `evidence_photo_id` → `verified_closed`; `pedir_retorno` → `in_progress`; ou não agir e manter `repair_reported` |
+| V2 | `repair_reported` | sim | sim | sim | **Revisão: reparo contestado** (regra 6) | `pedir_retorno` → `in_progress`; ou resolver a pendência sem mudar o estado (vinculando ou descartando a detecção) |
 | V3 | `repair_reported` | sim | não (sem cobertura, outra direção, foto com falha ou baixa qualidade) | não | Nada. Ausência de detecção sem cobertura não é evidência | — |
-| V4 | `repair_reported` | não (foto anterior, upload atrasado) | qualquer | qualquer | Vincula como evidência histórica, se houver detecção | — |
+| V4 | `repair_reported` | não (foto anterior, upload atrasado) | qualquer | qualquer | Vincula com `link_type = historica`, se houver detecção | — |
 | V5 | `repair_reported` | sem foto posterior | — | — | Nada. `verificar` é recusado sem candidato V1 (T06) | — |
 | V6 | qualquer estado anterior a `repair_reported` | — | sim | não | Nada. Não inferir reparo sem reporte | — |
-| V7 | `verified_closed` | sim (após a verificação) | — | sim, candidata única | **Revisão: candidata a reabertura** (caso A-12) | `reabrir` → `reopened`, nova evidência e versão; ou rejeitar |
-| V8 | `verified_closed` | não | — | sim | Vincula como histórica (caso A-12b) | — |
+| V7 | `verified_closed` | sim (após a verificação) | — | sim, candidata única | **Revisão: candidata a reabertura** (caso A-12) | `reabrir` → `reopened`, vínculo `reabertura` e nova versão; ou resolver a pendência descartando a detecção |
+| V8 | `verified_closed` | não | — | sim | Vincula com `link_type = historica` (caso A-12b) | — |
 | V9 | `verified_closed` | sim | sim | não | Nada (pode constar como passagem limpa) | — |
 
 Nenhuma linha fecha ou reabre ocorrência sem ação humana. "Sem detecção" exige saber que a foto foi processada pela execução ativa e terminou com zero detecções; foto em `privacy_failed` ou `failed` nunca conta.
@@ -265,45 +327,63 @@ Nenhuma linha fecha ou reabre ocorrência sem ação humana. "Sem detecção" ex
 
 ## 7. Contrato, inconsistências e perguntas
 
-### 7.1 Campos que preciso do A2 (proposta; nenhum contrato foi alterado)
+### 7.1 Campos que preciso do A2 e situação após o ADR-0002 (nenhum contrato foi alterado)
 
-| Onde | Campo | Para quê |
-|---|---|---|
-| `camera_profiles` | `focal_px` ou HFOV, `cx`, `cy`, distorção; `roll`, desvio de guinada; `range_min_m`, `range_max_m`, `lateral_max_m`; `sigma_pitch_deg`, `sigma_heading_deg` | Fórmulas 1.3–1.5. "FOV/intrinsics" e "pitch" não bastam. |
-| `photos` / metadata | `heading_accuracy_deg`; origem do heading (GNSS ou bússola); heading ausente como nulo, não 0,0 | Validar a hipótese 3. Confirmar com A1 o que o Android entrega. |
-| `detections` | `uncertainty_m` anulável; `position_method`; vocabulário fechado de `quality_flags` | Fallback e "incerteza desconhecida" (T05). |
-| `occurrences` | `reported_repair_at`, `verified_at`, `reopened_at` (ou garantia de derivação por evento); regra de atualização de `estimate_point` | Regras 6, V1–V9 e idade. |
-| `occurrence_observations` | valores de `link_type` (observação, histórica, verificação, reabertura); unicidade de detecção entre ocorrências ativas | "Uma detecção não cria duas ordens ativas"; contagem de reincidência. |
-| pendência de revisão | lugar para gravar decisão "revisão" com candidatas e motivo, sem criar ocorrência | Regras 3 a 6. Não existe no schema do R1. |
-| `AssociationDecision` | `decision`, `occurrence_id`, `candidate_ids`, `reason_codes`, `rule_version`, `radius_m` | O R1 cita o tipo e não define os campos. |
-| `PriorityResult` / `PriorityFactors` | `unknown_factors`; instante de referência da idade | Seção 4. |
-| execução | como saber a execução de detecção ativa de uma foto e que ela terminou com zero detecções | V1, V3, V9. |
-| via | `via_ref` ou segmento, se o map matching do R1.1 for adotado | Casos A-05 e A-07. |
+| Onde | Campo | Para quê | Situação |
+|---|---|---|---|
+| `camera_profiles` | `focal_px` ou HFOV, `cx`, `cy`, distorção; `roll`, desvio de guinada; `range_min_m`, `range_max_m`, `lateral_max_m`; `sigma_pitch_deg`, `sigma_heading_deg` | Fórmulas 1.3–1.5. "FOV/intrinsics" e "pitch" não bastam. | **Aberto**: o ADR não trata |
+| `photos` / metadata | `fix_age_ms`; `heading_accuracy_deg`; `heading_source`; heading ausente como nulo, nunca 0 | Compensação do fix e hipótese 3. | **Resolvido** (D-12) |
+| `detections` | `uncertainty_m` anulável; `position_method`; vocabulário fechado de `quality_flags` | Fallback e "incerteza desconhecida" (T05). | `position_method` **resolvido** (D-03); incerteza anulável e lista de `quality_flags` **abertas** |
+| `occurrences` | instantes de reparo, verificação e reabertura; `position_method`; regra de atualização de `estimate_point` | Regras 6, V1–V9 e idade. | Instantes **resolvidos** por `occurrence_events`, sem colunas (D-09); `position_method` **resolvido** (D-03); atualização do ponto **aberta** |
+| `occurrence_observations` | `link_type`: `observacao`, `historica`, `reabertura`; `UNIQUE (tenant_id, detection_id)` | Uma detecção, um vínculo; contagem de reincidência. | **Resolvido** (ADR, "Vínculo") |
+| `occurrence_photo_links` | `tenant_id`, `occurrence_id`, `photo_id`, `link_type = verificacao`, `linked_at` | V1: foto posterior sem detecção. | **Resolvido** (D-07); unicidade por ocorrência e foto é proposta |
+| `review_items`, `review_candidates` | motivo, detecção e estado; candidatas por FK composta | Regras 2 a 6. | **Resolvido** (D-08); lista de motivos e unicidade por detecção são propostas |
+| ações humanas | `rejeitar` (`candidate` → `rejected`), `iniciar_atendimento` (`assigned` → `in_progress`), `pedir_retorno` (`repair_reported` → `in_progress`) | Decisões da seção 5. Total de 11 ações. | **Resolvido** (D-06) |
+| `AssociationDecision` | `decision`, `occurrence_id`, `candidate_ids`, `reason_codes`, `rule_version`, `radius_m` | O R1 cita o tipo e não define os campos. | **Aberto** |
+| `PriorityResult` / `PriorityFactors` | `{value, known}` por fator e `reference_at` | Seção 4. | **Resolvido** (D-04) |
+| execução | como saber a execução de detecção ativa de uma foto e que ela terminou com zero detecções | V1, V3, V9. | **Aberto** |
+| via | `via_ref` ou segmento, se o map matching do R1.1 for adotado | Casos A-05 e A-07. | **Aberto** |
 
 ### 7.2 Inconsistências e lacunas no R1 / R1.1
 
-1. **Raio de 8 m × meta de localização.** Modelo ilustrativo (erro 2D isotrópico com mediana 5 m; não é medição): P90 = 9,11 m, dentro da meta, mas duas estimativas independentes do mesmo buraco ficam a até 8 m em só 58,8 % dos casos; contra um ponto exato, 83,0 %. Para 90 % seria preciso raio de 12,89 m. Cumprir a meta não garante que o raio de 8 m consolide passagens repetidas.
-2. **Gate de captura × associação.** O R1 aceita fix com precisão até 15 m e idade até 2 s (16,4 m a 8,2 m/s); o raio é 8 m. Parte das fotos aceitas não permite associação automática.
-3. **Fallback.** `PositionEstimate` tem lat/lon opcionais, mas o §4 manda mostrar a posição de captura como estimativa. Proposta: preencher com a captura e distinguir por `method`.
-4. **T05 fixa 7,9/8,1 m**, mas o raio só vale "após teste de localização". Os testes devem ser parametrizados por `r ± 0,1 m`.
-5. **Janela temporal** citada no §2 (passo 6) e no §4 sem valor.
-6. **Via e sentido** são critérios (R1 §4, R1.1 §2) sem campo no schema.
-7. **"Candidato para revisão"** (§2, passo 6): não fica claro se é ocorrência em `candidate` ou associação pendente.
-8. **Estados.** Sem transição definida a partir de `reopened` nem após rejeição de verificação; `reported_repair_at` (§4) não existe na tabela; nova detecção sobre ocorrência `rejected` não tem regra (risco de recriar o mesmo falso positivo a cada passagem).
-9. **Prioridade.** Neutro, arredondamento, reincidência, classe/via, gravidade e relógio da idade (seção 4.3).
-10. **Atualização de `estimate_point`** e de `uncertainty_m` da ocorrência ao associar: não especificada.
-11. **Calibração.** R1 §8 dá "calibração T05" ao A3 e T05 ao A4; `docs/protocols/calibration.md` não tem dono claro.
-12. **Percentil** da meta P90 sem método definido.
+1. **Raio de 8 m × meta de localização.** Modelo ilustrativo (erro 2D isotrópico com mediana 5 m; não é medição): P90 = 9,11 m, dentro da meta, mas duas estimativas independentes do mesmo buraco ficam a até 8 m em só 58,8 % dos casos; contra um ponto exato, 83,0 %. Para 90 % seria preciso raio de 12,89 m. Cumprir a meta não garante que o raio de 8 m consolide passagens repetidas. **Aberto:** o raio virou parâmetro (D-20) e depende da bancada do T05.
+2. **Gate de captura × associação.** O R1 aceita fix com precisão até 15 m e idade até 2 s (16,4 m a 8,2 m/s); o raio é 8 m. Parte das fotos aceitas não permite associação automática. **Resolvido em parte** (D-20): o avanço trata a idade do fix. A precisão continua a limitar: nos parâmetros sintéticos, incerteza de 8 m exige `accuracy_m` de até 7,85 m com objeto a 10 m e 5,99 m a 20 m, contra 15 m do gate.
+3. **Fallback.** `PositionEstimate` tem lat/lon opcionais, mas o §4 manda mostrar a posição de captura como estimativa. **Resolvido** (D-03): preencher com a captura e distinguir por `position_method`.
+4. **T05 fixa 7,9/8,1 m**, mas o raio só vale "após teste de localização". **Resolvido** (D-19): testes parametrizados por `r ± 0,1 m`.
+5. **Janela temporal** citada no §2 (passo 6) e no §4 sem valor. **Aberto.**
+6. **Via e sentido** são critérios (R1 §4, R1.1 §2) sem campo no schema. **Aberto.**
+7. **"Candidato para revisão"** (§2, passo 6): não ficava claro se é ocorrência em `candidate` ou associação pendente. **Resolvido** (D-08): é pendência em `review_items`.
+8. **Estados.** **Resolvido:** instantes de reparo por evento (D-09), retorno após reparo insuficiente (`pedir_retorno`, D-06) e detecção perto de `rejected` (revisão, casos A-16). **Aberto:** o ADR não define a saída de `reopened` (o A2 propõe `atribuir`) nem como rejeitar uma ocorrência já confirmada por engano.
+9. **Prioridade.** Neutro, arredondamento, reincidência, classe/via, gravidade e relógio da idade. **Resolvido**, exceto classe/via, idade após `pedir_retorno` e momento do recálculo (seção 4.3).
+10. **Atualização de `estimate_point`** e de `uncertainty_m` da ocorrência ao associar: não especificada. **Aberto.** Proposta: associação automática nunca sobrescreve ponto `manual`.
+11. **Calibração.** R1 §8 dá "calibração T05" ao A3 e T05 ao A4; `docs/protocols/calibration.md` não tem dono claro. **Aberto.**
+12. **Percentil** da meta P90 sem método definido. **Aberto.**
+13. **Foto entre o reporte e a verificação.** Se uma foto com detecção, tirada depois do reporte, sobe quando a ocorrência já está `verified_closed`, a regra 6 e V8 a tratam como histórica, embora ela conteste o reparo. **Aberto.** Proposta: enviar a revisão com `reparo_contestado`.
+14. **Incerteza nula.** A regra 3 busca com `r + uncertainty_m`, mas não define o raio quando a incerteza é nula (P-05, P-06). **Aberto.**
+
+### 7.2.1 Lacunas encontradas no ADR-0002
+
+1. **Privilégios (§5, item 6).** O item cita, para a associação, só leitura e atualização de `occurrences`. O detector também precisa gravar em `review_items`, `review_candidates` e `occurrence_photo_links` e ler `occurrence_events`, de onde o D-09 tira os instantes.
+2. **Candidato a verificação fora da fila.** O D-08 exige detecção em `review_items`, e V1 não tem detecção. O candidato fica só em `occurrence_photo_links` e não aparece em `GET /v1/reviews`. Falta dizer onde o operador o encontra.
+3. **Origem da ausência de detecção.** `occurrence_photo_links` não guarda a execução nem o modelo que não detectou nada. Um reprocessamento pode contradizer o vínculo sem deixar rastro nele.
+4. **Mesma foto.** O ADR não diz qual das detecções é "a segunda". A regra 6 propõe um critério.
+5. **Rejeitadas.** Sem prazo nem agrupamento, cada passagem abre nova pendência no mesmo ponto. Isso evita ocorrências repetidas, mas não reduz o trabalho de revisão.
+6. **Compensação.** O D-20 não prevê erro de heading no avanço (seção 2.1), curva, nem idade ou velocidade ausente (`fix_age_ms` é opcional no D-12).
 
 ### 7.3 Perguntas ao integrador
 
-1. Neutro = 0,5 e arredondamento meio para cima: aprovados?
-2. Reincidência: `min(n;3)/3` ou `(n−1)/2`? Contar por foto de turnos distintos?
-3. Com duas ou mais candidatas, sempre revisão (buracos vizinhos irão para revisão em toda passagem), ou admitir regra de dominância depois da bancada?
-4. "Revisão" grava pendência sem ocorrência, ou cria ocorrência em `candidate`?
-5. Detecção sobre ocorrência `rejected`: suprimir por um período ou criar novo candidato?
-6. Via/sentido: aceitar o corredor de captura (3,5 m) como sinal provisório, ou esperar `via_ref`?
-7. Janela temporal e `r_mov` do entulho: quais valores iniciais?
-8. Quem é dono do protocolo de calibração, A3 ou A4?
-9. O script de verificação deve entrar no repositório em T05 como teste, ou continuar fora?
-10. Compensação `speed_mps·Δt` e redução do limite de idade do fix: levar ao A1 e ao A2?
+Numeração original mantida.
+
+1. **Resolvida** (D-04): neutro 0,5 e meio para cima.
+2. **Resolvida** (D-05): `min(n;3)/3`, por turnos distintos.
+3. **Aberta.** Com duas ou mais candidatas, sempre revisão (buracos vizinhos irão para revisão em toda passagem), ou admitir regra de dominância depois da bancada?
+4. **Resolvida** (D-08): pendência em `review_items`, sem ocorrência.
+5. **Resolvida** (ADR-0002, "Rejeitadas"): vai a revisão. O volume de pendências repetidas segue aberto (7.2.1, item 5).
+6. **Aberta.** Via/sentido: aceitar o corredor de captura (3,5 m) como sinal provisório, ou esperar `via_ref`?
+7. **Aberta.** Janela temporal e `r_mov` do entulho: quais valores iniciais?
+8. **Aberta.** Quem é dono do protocolo de calibração, A3 ou A4?
+9. **Aberta.** Os scripts de verificação devem entrar no repositório em T05 como teste, ou continuar fora?
+10. **Resolvida** (D-20): compensação adotada e limite de 2 s mantido.
+11. **Nova.** A-06b: duas caixas da mesma foto, sem ocorrência prévia, criam duas ocorrências, ou a segunda também vai a revisão?
+12. **Nova.** Após `pedir_retorno`, a idade volta a correr desde a origem anterior ou continua congelada? Proposta: volta a correr desde a mesma origem.
+13. **Nova.** A regra das rejeitadas vale só para a mesma classe (A-16d)?
