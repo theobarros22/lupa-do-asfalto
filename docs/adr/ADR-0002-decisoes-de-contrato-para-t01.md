@@ -81,3 +81,35 @@ Este ADR não abre o T01 nem altera o Gate 0, que segue PENDENTE. Em conflito co
 - Se fotos ficarem presas por mais de 24 h, a evidência se perde. É uma escolha a favor da privacidade.
 - O R1 não é editado. Este ADR registra os pontos em que ele muda: `client_request_id`, dois processos de worker, 22 rotas e 11 ações.
 - Continuam abertas e dependem do Theo: licença do detector, hospedagem do banco, evidência enviada pela equipe, orçamento de GPU e autorização do T01.
+
+## 7. Correções depois da crítica dos agentes
+
+Registradas em 2026-12-22. Prevalecem sobre as seções 1 a 5. Os defeitos E-01 a E-03 foram reproduzidos pelo A6 em PostgreSQL 16 descartável; os demais vêm de análise de texto.
+
+| ID | Defeito encontrado | Correção |
+| --- | --- | --- |
+| E-01 | `lupa_resolver` só tinha leitura, então o consumo do código de cadastro atingiria zero linhas, sem erro. | O papel recebe política e privilégio de `UPDATE` só na coluna `used_at` dos códigos de cadastro. A função usa `UPDATE ... RETURNING` e falha se não houver linha. A API cria o dispositivo na mesma transação, já com o município definido. |
+| E-02 | Dentro da função, o papel corrente é o dono dela, não o worker. O filtro por papel não funcionaria. | Funções separadas por tipo: `claim_sanitize_job` e `claim_detect_job`, e as de conclusão correspondentes, que conferem o `lease_token`. Cada worker só tem `EXECUTE` nas suas. Nenhum worker escreve direto em `jobs`. |
+| E-03 | Membro de `lupa_queue` herdaria a visão de toda a fila. | Nenhum papel é membro de `lupa_queue` nem de `lupa_resolver`. Vira teste. |
+| E-04 | A exclusão em 24 h dependia do worker, que pode estar parado. | Processo agendado próprio, com papel `lupa_janitor`: apaga o original vencido, sem poder lê-lo, e emite o alerta de 12 h. Regra de expiração do bucket como segunda camada, se o provedor oferecer. |
+| E-05 | Não estava dito se a revogação vale na hora. | A API confere `revoked_at` a cada requisição. No aparelho revogado, captura e envio param, e as fotos retidas são apagadas no prazo do spool. Prazo proposto: 7 dias, a confirmar. |
+| E-06 | O detector atualizaria qualquer coluna de `occurrences`. | Só `estimate_point`, `uncertainty_m`, `position_method`, `last_seen_at`, `version` e as colunas de prioridade. Nunca estado, secretaria ou responsável. Recebe também `INSERT` em `review_items`, `review_candidates` e `occurrence_photo_links`, e leitura de `occurrence_events`. |
+| E-07 | "Sempre em 24 h" conflita com preservação legal. | O padrão continua 24 h. Suspensão só por ordem escrita do controlador, por foto e auditada. Não há função para isso na v1. |
+| E-08 | 409 indefinido para foto sem vínculo com ocorrência. | 404. |
+| E-09 | Faltava motivo de descarte para ausência de fix e unidade de contagem. | Motivo novo: `sem_fix`. Os contadores contam avaliações do gate, uma por segundo no máximo, não eventos de GPS. |
+| E-10 | Instante de medição de `fix_age_ms` indefinido. | É medido na exposição da imagem. Acima de 2 s, a foto é descartada como `fix_velho`. |
+| E-11 | O gate aceita precisão de até 15 m, mas a associação automática exige até 8 m. | Mantido de propósito: fotos entre 8 e 15 m são aceitas e vão a revisão. A proporção é medida no T02; se for alta, o limite muda. |
+| E-12 | Candidato a verificação não entrava na fila de revisão. | `review_items.kind`: `associacao`, `reabertura`, `verificacao`. `detection_id` passa a ser opcional e `photo_id`, obrigatório. |
+| E-13 | `occurrence_photo_links` não registrava a execução. | Recebe `run_id` e `model_version_id`. |
+| E-14 | "A segunda detecção" era ambíguo. | A mais próxima é associada; as demais vão a revisão. Duas caixas da mesma foto sem ocorrência prévia criam duas ocorrências. |
+| E-15 | Ocorrência rejeitada geraria pendência a cada passagem. | Uma pendência aberta por ocorrência e tipo. Passagens novas só atualizam a existente. Vale apenas para a mesma classe. |
+| E-16 | O avanço da posição ignorava o erro de heading. | O termo `avanço × erro de heading` entra na incerteza. Sem velocidade ou sem idade do fix, não há associação automática. |
+| E-17 | Faltavam transições. | `rejeitar` vale também em `confirmed` e `reopened`. `atribuir` leva `reopened` a `assigned`. Depois de `pedir_retorno`, a idade volta a contar desde `first_seen_at`. Foto anterior ao fechamento que chega depois entra como `historica`. |
+| E-18 | Raio de busca com incerteza nula. | Busca fixa de 20 m, só para revisão. |
+| E-19 | A bancada de anonimização precisa de originais que a produção apaga. | Conjunto próprio, de coleta autorizada à parte, em armazenamento separado da produção e com termo próprio. Nunca sai da quarentena de produção. |
+
+**Riscos aceitos na especificação e ainda não tratados**
+
+- A política por variável de sessão não protege contra injeção de SQL nem contra worker comprometido. Consultas parametrizadas são obrigatórias, e o risco residual fica na matriz do A6 como crítico.
+- Atrasar a fila por mais de 24 h destrói evidência de todos os municípios.
+- O índice de um vínculo por usuário impede dois papéis para a mesma pessoa. A mensagem de erro é genérica, para não revelar vínculo em outro município.
