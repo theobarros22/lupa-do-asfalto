@@ -139,3 +139,13 @@ Registradas em 2026-12-22. Prevalecem sobre as seções 1 a 5. Os defeitos E-01 
 - Ordem de preservação legal não tem função na v1 e, portanto, não pode ser cumprida. Tem de ser resolvida antes de qualquer piloto.
 - Início da contagem dos 7 dias do spool e aparelho revogado sem rede (T02).
 - Captura em curva, via e sentido, janela temporal, deslocamento de entulho e método do P90 (T05).
+
+## 9. Resultado do ensaio de banco
+
+O A2 executou o desenho da seção 5 em PostgreSQL 16.16 com PostGIS 3.4, em banco descartável com 14 tabelas mínimas: 92 verificações passaram. É prova do desenho, não do produto; schema completo e migrations não foram executados.
+
+- **F-02, correção:** `lupa_queue` recebe também `INSERT` em `jobs`, restrito por política a `job_type = 'detect'`. Sem isso a conclusão do `sanitize` falha.
+- **Teste do janitor:** o janitor precisa enxergar a foto cujo original já apagou, para registrar a exclusão. O caso correspondente do catálogo do A6 passa a exigir que ele não leia o objeto, e não que a linha fique invisível.
+- **Backup:** `pg_dump` pelo dono falha com `FORCE RLS`. O papel de backup, com `BYPASSRLS` e credencial própria, é exceção a definir no T01.
+- **Aceitos:** `severity` obrigatório em `confirmar`; `expected_detection_count` em `resolve`; prazo gravado de 23 h, com margem para cumprir 24 h; sem horário por ponto e sem dispositivo em `/v1/coverage`.
+- **Pendências do T01:** as listadas no §9 do documento de schema do A2.
