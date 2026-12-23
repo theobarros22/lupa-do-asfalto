@@ -10,7 +10,7 @@ Sua missão é implementar o Lupa do Asfalto, uma plataforma inteligente de moni
 
 ## 2. Repositório e documentação obrigatória
 
-GitHub privado:
+GitHub (repositório público por decisão expressa de Theo):
 https://github.com/theobarros22/lupa-do-asfalto
 
 Diretório local:
@@ -18,7 +18,7 @@ E:/PROJETOS/lupa-do-asfalto
 
 Branch: main
 Checkpoint da base de avaliação: b474da7
-Checkpoint de implementação verificado no remoto: 2b63933
+Checkpoint de implementação: 2b63933 (T01). Checkpoint anterior deste handoff: f89c507. Sempre confira origin/main e as branches ativas para incorporar avanços posteriores.
 
 A pasta local indicada pode estar atrás do remoto e contém arquivos de vitrine de outro agente. Confira git status, git worktree list e git fetch origin antes de usar o checkout. Se houver alterações ou arquivos de terceiros, retome em worktree próprio de origin/main no disco E:.
 
@@ -39,15 +39,23 @@ Antes de iniciar, confirme o commit atual e leia integralmente:
 
 Preserve as entregas e alterações dos outros agentes.
 
-## Estado de implementação verificado
+## Estado de implementação e retomada
 
-Em 2b63933, T01 já possui API inicial, cinco migrations, isolamento de municípios em PostgreSQL/PostGIS, OpenAPI v1, 46 casos de metadados e avaliador com 18 casos e fixture ouro. O checkpoint T01 registra 231 testes aprovados em ambiente do integrador; reproduza a validação no checkout próprio. O CI remoto ainda não executou por restrição da conta e a segunda revisão independente das correções continua pendente. Compose e execução no Windows real também estão pendentes.
+| Marco | Estado registrado | Entrega ou pendência |
+| --- | --- | --- |
+| T00 | Engenharia concluída; Gate 0 comercial pendente | Protocolos, contratos, desenho da captura, taxonomia, métricas, geodados, mocks e matriz de segurança em docs/protocols/t00. |
+| T01 | Fundação implementada e integrada | API inicial, cinco migrations, PostgreSQL 16/PostGIS 3.4, isolamento de municípios, OpenAPI v1, 46 casos de metadados e avaliador com 18 casos e fixture ouro. 9 de 13 rotas congeladas implementadas; quatro rotas de turno/foto pertencem ao T03. |
+| Vitrine | Integrada | README em português, inglês e chinês, recursos visuais e experiências em docs/interactive; preservar o trabalho atual. |
+| T02 | Próximo marco | Android: captura, GPS, fila offline persistente, retomada, sincronização idempotente e tratamento de falhas e bateria. Validar com fixtures sintéticas. |
+| T03 | Próximo marco, em paralelo com T02 | Ingestão, APIs de turno/foto, fila, armazenamento privado, associação de metadados, controle de acesso e testes de integração. |
+| T04–T09 | Planejados | Privacidade/detecção, geolocalização/deduplicação, gestão de ocorrências, painel, integração e operação; seguir o plano R1 e ADRs. |
 
-O Gate 0 comercial continua pendente. A autorização registrada do Theo permite prova técnica com dados sintéticos, sem imagem de rua, pesos de terceiros ou deploy. Consulte os ADRs e os checkpoints mais recentes antes de expandir as tarefas. O próximo marco técnico é T02 (Android) e T03 (ingestão, fila e storage privado), em paralelo quando os contratos e dependências estiverem prontos. T01 deve ser preservado e suas lacunas relevantes acompanhadas.
+O checkpoint T01 registra 231 testes aprovados em ambiente do integrador, inclusive isolamento entre dois municípios, e a validação do contrato OpenAPI. O avaliador possui um caso ouro com precisão 4/5 e recall 2/3, medidos na fixture. Esses números não representam desempenho em rua. Reproduza os testes a partir do código atual. A revisão independente inicial resultou nas correções de f862895; permanece pendente a segunda revisão. O CI remoto ainda não executou, e Compose, Windows real e teste de carga após as correções precisam de validação.
 
-Documentos internos em docs/superpowers, docs/adr, docs/checkpoints, docs/protocols e docs/reports permanecem privados pela configuração de exclusão do GitHub Pages. Preserve essa configuração e o acesso privado ao repositório.
+O Gate 0 comercial continua pendente. A autorização registrada permite prova técnica com dados sintéticos; uso de imagens reais, pesos de terceiros, ensaio de 10 km em dispositivo e deploy dependem de autorização e verificações específicas. Ultralytics depende da decisão de licença prevista no ADR. Consulte os checkpoints e contratos mais recentes antes de avançar.
 
-## 3. Funcionalidades previstas
+A configuração do GitHub Pages exclui documentos de engenharia da vitrine. Todo arquivo versionado no repositório público pode ser consultado pelo GitHub. Mantenha segredos, dados pessoais, imagens reais, pesos sem licença e evidências sensíveis fora do repositório. Registre resultados técnicos publicáveis e mantenha a configuração da vitrine.
+\n## 3. Funcionalidades previstas
 
 - Captura automatizada de imagens por smartphones em veículos.
 - Georreferenciamento por GPS.
@@ -146,27 +154,18 @@ Os resultados publicados pelos autores são referências históricas. Execute um
 
 ## 7. Distribuição de agentes
 
-AGENTE 1 — Arquitetura e integração
-Responsável pelos contratos, decisões técnicas, revisão das entregas e integração final.
+Preserve a identificação dos agentes em T00/T01 e a divisão vigente nos protocolos. O integrador coordena os seis agentes.
 
-AGENTE 2 — Inteligência artificial
-Responsável pelos detectores, anonimização, benchmarks, métricas e regressões.
+- Integrador — controla os contratos, branches, ADRs, revisão independente, checkpoints e integração. Confirma o avanço real e as autorizações.
+- A1 Android — retoma T02, usando kit e matriz de ensaio T00; entrega código Kotlin, captura/offline/sync e evidências de testes automatizados.
+- A2 Backend/Dados — retoma T03 com contratos congelados, migrations aplicáveis, ingestão, armazenamento privado, fila e testes de isolamento e idempotência.
+- A3 Visão/IA — prepara a bancada T04, taxonomia, avaliação, anonimização e regressões com material elegível; reutiliza os casos existentes.
+- A4 Geodados/Prioridade — prepara T05/T06, casos de associação GPS, duplicatas e classificação de prioridade.
+- A5 Interface — mantém a vitrine já integrada e prepara protótipos/testes do painel T07 conforme os contratos e wireframes.
+- A6 Segurança/QA — reproduz a suíte T01, organiza a segunda revisão independente e valida contratos, isolamento, privacidade e critérios de aceite em cada entrega.
 
-AGENTE 3 — Android
-Responsável pela câmera, GPS, armazenamento offline, sincronização e funcionamento em veículos.
-
-AGENTE 4 — Backend e dados
-Responsável pelas APIs, PostgreSQL, PostGIS, processamento de imagens e gerenciamento de ocorrências.
-
-AGENTE 5 — Frontend e experiência do usuário
-Responsável pelo painel geográfico, revisão humana, ordens de serviço e indicadores.
-
-AGENTE 6 — Segurança e qualidade
-Responsável pela privacidade, isolamento de dados, testes de integração, auditoria e análise de vulnerabilidades.
-
-Distribua tarefas independentes em paralelo depois de congelar os contratos compartilhados.
-
-## 8. Ordem de implementação
+T02 e T03 podem avançar em paralelo após alinhar os contratos de captura e ingestão. A3–A5 podem preparar fixtures e especificações independentes; a integração depende dos marcos anteriores. Cada entrega deve identificar branch, commit, testes executados, critérios de aceite atendidos, evidências e bloqueios.
+\n## 8. Ordem de implementação
 
 Siga o plano de engenharia existente:
 
@@ -202,6 +201,13 @@ Os valores são metas iniciais de aceite, conforme o plano, e precisam ser demon
 
 Toda entrega deverá passar por análise e reanálise cruzada.
 
+- Rodar ruff check ., ruff format --check . e pytest na API/pipeline conforme AGENTS.md; validar também os testes específicos de Android e dos futuros módulos.
+- Confirmar o digest OpenAPI e os contratos congelados. Mudanças exigem ADR, versionamento e atualização da evidência.
+- Testar criação, upgrade, downgrade e isolamento entre municípios com PostgreSQL/PostGIS real, incluindo casos de acesso negado e falhas parciais.
+- Verificar repetição de operações, recuperação após interrupção, testes negativos, performance e integridade dos dados.
+- Registrar revisão independente após correções, e repetir testes de integração antes do merge. Nunca marcar uma validação pendente como concluída.
+- Antes de T08/T09, acompanhar os itens operacionais dos checkpoints, incluindo restauração/backup, limites de tráfego, auditoria, armazenamento, licenças, custos e infraestrutura.
+
 ## 10. Regras de trabalho
 
 - Respeitar AGENTS.md, Graphify, Ponytail e RTK.
@@ -216,7 +222,7 @@ Toda entrega deverá passar por análise e reanálise cruzada.
 
 ## 11. Primeira ação
 
-Examine o repositório e a documentação existente.
+Examine git status, git worktree list, git fetch origin, as branches e os checkpoints mais recentes. Compare origin/main com o checkpoint de implementação acima. Identifique trabalho em andamento antes de assumir uma tarefa. Use worktree própria em E: quando o checkout principal estiver ocupado.
 
 Identifique a fase atual e as dependências pendentes.
 
