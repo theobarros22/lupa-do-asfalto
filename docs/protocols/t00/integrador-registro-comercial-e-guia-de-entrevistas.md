@@ -10,7 +10,7 @@ Este documento registra o que existe e o que falta para o Gate 0 do [R1](../../s
 
 ## 1. Critérios do Gate 0 e situação
 
-Critérios do R1 §1 (fase 0) e do T00.
+Critérios do R1 §1 (fase 0) e do T00. Responsável por obter todas as evidências: Theo. O registro formal está em [`docs/checkpoints/fase-0/T00-checkpoint.md`](../../checkpoints/fase-0/T00-checkpoint.md).
 
 | Critério | Evidência exigida | Situação em 2026-12-22 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Fontes públicas consultadas pelo integrador em 2026-12-22. É um ponto de parti
 ### 2.4 O que o levantamento permite e não permite concluir
 
 - Permite: a demanda existe e já há fornecedores, no Brasil e fora. A ideia de usar frota existente não é novidade.
-- Permite: privacidade é risco comercial concreto (Dallas). Câmera voltada para a pista e anonimização antes da análise são argumento de venda.
+- Sugere, com ressalva: privacidade pode ser risco comercial (Dallas). A fonte foi lida só no resumo do buscador; abrir a página antes de usar o caso como argumento.
 - Não permite: estimar preço praticável no Brasil. O único valor nacional disponível (Batatais) não foi conferido.
 - Não permite: afirmar que cidades pequenas estão desatendidas. Batatais aparece entre os clientes do concorrente.
 
@@ -139,9 +139,10 @@ Perguntas a levar ao advogado. O integrador não emite opinião jurídica.
 6. A atuação do fornecedor em marketing político e em fiscalização de gastos públicos cria impedimento ou conflito de interesse para contratar com municípios?
 7. Qual modalidade é adequada para o piloto e para a contratação continuada?
 8. O uso de dados com licença CC BY-SA para treinar um modelo impõe obrigação sobre o modelo treinado?
+9. Em que condições um modelo da família Ultralytics (AGPL-3.0 ou licença Enterprise) pode ser usado em bancada interna e em produto fechado?
 
 ## 6. Regra de decisão do Gate 0
 
 - **Aprovado:** todos os critérios do item 1 com evidência anexada em `docs/checkpoints/fase-0/`.
 - **Prova técnica antecipada:** autorização expressa do Theo, por escrito, limitada a fixtures sintéticas e a coletas legitimamente autorizadas, com os riscos aceitos registrados no checkpoint. Não libera piloto, cobrança nem uso de dados de campo sem base documentada.
-- **Arquivar:** se, depois das entrevistas, não houver compromisso escrito, ou se o preço praticado pelo concorrente ficar abaixo do custo unitário medido.
+- **Arquivar (proposta do integrador, a decidir pelo Theo; não consta do R1):** se, depois das entrevistas, não houver compromisso escrito. A comparação entre preço do concorrente e custo unitário só é possível depois das medições de T02 e T04.

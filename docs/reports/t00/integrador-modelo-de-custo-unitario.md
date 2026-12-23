@@ -60,7 +60,7 @@ As taxas de 10 e 1 imagem por segundo são exemplos de aritmética do R1, não m
 
 ## 3. Fórmulas
 
-Do R1 §10, sem alteração.
+As fórmulas de custo mensal, custo por km e custo por ocorrência são do R1 §10. As de amortização, reposição, suporte e margem são acréscimo do integrador, como proposta.
 
 ```
 custo mensal = banco + API/worker + GPU + storage + operações de objetos
@@ -68,6 +68,8 @@ custo mensal = banco + API/worker + GPU + storage + operações de objetos
              + reposição/amortização do kit + rotulagem e licenças proporcionais
 
 amortização do kit por mês = (preço do kit ÷ vida útil em meses) × veículos
+reposição do kit por mês   = preço do kit × taxa de reposição anual ÷ 12 × veículos
+suporte por mês            = horas de suporte por veículo × custo da hora × veículos
 
 custo por km válido  = custo mensal ÷ km válidos efetivamente cobertos
 custo por km rodado  = custo mensal ÷ km rodados
@@ -80,7 +82,7 @@ Regras de leitura:
 
 - Informar sempre o denominador. Custo por km válido e custo por km rodado são números diferentes e os dois devem aparecer.
 - Separar custo incremental (cresce com o volume) de custo fixo (existe com um cliente só).
-- O tempo de venda não entra no custo mensal, mas deve ser registrado à parte: é o maior custo no setor público.
+- O tempo de venda não entra no custo mensal, mas deve ser registrado à parte. A hipótese do integrador, sem medição, é que ele seja o maior custo.
 
 ## 4. Referência de receita
 
@@ -91,7 +93,7 @@ O único limite conhecido é legal, não de mercado.
 | Dispensa por valor em 2026, art. 75, II (por unidade gestora e exercício) | R$ 65.492,11 |
 | Equivalente mensal, se o contrato usar o teto inteiro em 12 meses | R$ 5.457,68 |
 
-Receita bruta se cada município contratar no teto da dispensa:
+Ilustração aritmética, não projeção de receita: valor bruto se cada município contratasse no teto da dispensa.
 
 | Municípios | Receita bruta por ano |
 | ---: | ---: |

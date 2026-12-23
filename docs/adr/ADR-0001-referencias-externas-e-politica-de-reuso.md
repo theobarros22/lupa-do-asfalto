@@ -8,7 +8,7 @@
 
 ## Contexto
 
-O [R1.1](../superpowers/plans/lupa-do-asfalto-integracao-referencias-r1.md) examinou quatro repositórios e dois modelos do Hugging Face por documentação e metadados. Nenhum código foi incorporado, nenhum peso foi baixado e nenhum modelo foi executado. Este ADR fixa como cada referência pode ser usada daqui em diante. O detalhe por artefato (código, pesos, dados) fica na [matriz de licenças do A3](../protocols/t00/a3-taxonomia-licencas-benchmark.md).
+O [R1.1](../superpowers/plans/lupa-do-asfalto-integracao-referencias-r1.md) examinou quatro repositórios e dois modelos do Hugging Face por documentação e metadados. Nenhum código foi incorporado, nenhum peso foi baixado e nenhum modelo foi executado. Este ADR propõe como cada referência pode ser usada daqui em diante. O detalhe por artefato (código, pesos, dados) fica na [matriz de licenças do A3](../protocols/t00/a3-taxonomia-licencas-benchmark.md).
 
 ## Decisões
 
@@ -24,7 +24,7 @@ O [EgoBlur](https://github.com/facebookresearch/EgoBlur) entra na bancada do T04
 
 ### D3. RDD2022 só depois de resolvida a divergência de licença
 
-O README do [RoadDamageDetector](https://github.com/sekilab/RoadDamageDetector) indica CC BY-SA 4.0 para as imagens, e o registro Figshare citado no R1.1 indicaria CC BY 4.0. Até a confirmação da licença e das obrigações sobre modelos derivados, o projeto usa apenas fixtures próprias. O conjunto não contém a classe de descarte irregular e não tem imagens do Brasil.
+O README do [RoadDamageDetector](https://github.com/sekilab/RoadDamageDetector) indica CC BY-SA 4.0 para as imagens, e o R1.1 registra CC BY 4.0 no Figshare. Na consulta do A3 em 2026-12-22, a página e a API do Figshare não exibiram licença, então a divergência segue sem confirmação e o conjunto deve ser tratado como CC BY-SA. Até a confirmação da licença e das obrigações sobre modelos derivados, o projeto usa apenas fixtures próprias. O conjunto não contém a classe de descarte irregular e o README lista seis países de origem (Japão, Índia, República Tcheca, Noruega, Estados Unidos e China), sem o Brasil.
 
 ### D4. Modelos do Hugging Face: só bancada, nunca produto, até decisão sobre a Ultralytics
 
