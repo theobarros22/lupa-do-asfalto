@@ -3,11 +3,12 @@
 # Tarefa: T00 (preparação de T01/T03/T06). Agente: A2 — API/Dados.
 # Status: PROPOSTA. Gate 0 pendente. O congelamento do contrato só ocorre no T01, pelo integrador.
 # Data: 2026-12-22. Commit base: e9dce5d. Versão anterior: 1.0.0-proposta.1 (base bad80f6).
-# Fonte normativa: docs/adr/ADR-0002-decisoes-de-contrato-para-t01.md, que prevalece, e
+# Fonte normativa: docs/adr/ADR-0002-decisoes-de-contrato-para-t01.md, que prevalece (§8 sobre
+# §7, e §7 sobre as demais), e
 # docs/superpowers/plans/lupa-do-asfalto-r1.md §2, §3 e §5 no que o ADR não altera.
 #
 # Convenções deste rascunho:
-# - "ADR D-xx" cita o ADR-0002. "[PROPOSTA A2]" marca o que nem o R1 nem o ADR definem; todo limite
+# - "ADR D-xx", "E-xx" e "F-xx" citam o ADR-0002. "[PROPOSTA A2]" marca o que nem o R1 nem o ADR definem; todo limite
 #   numérico sem fonte citada é proposta. Os pontos abertos estão em
 #   a2-schema-e-migrations-proposta.md §9.
 # - O cliente nunca envia tenant_id: o município é derivado da identidade autenticada. No corpo ou
@@ -50,7 +51,7 @@ paths:
       summary: Troca um código de uso único por uma identidade de dispositivo revogável.
       description: >-
         Código de uso único, emitido por gestor, com validade curta (R1 §3). Sem autenticação
-        prévia: o próprio código é a prova. O consumo é uma única operação atômica (ADR D-16).
+        prévia: o próprio código é a prova. O consumo é uma única operação atômica (ADR D-16 e E-01).
         Código inválido, expirado ou já usado responde 401 credential_invalid, sem distinguir.
       x-papeis: [publico]
       security: []
@@ -187,7 +188,7 @@ paths:
         para o mesmo ID com conteúdo divergente. Limites iniciais: 5 MiB comprimidos e 12 MP
         decodificados; tolerância de relógio e intervalo geográfico configuráveis (R1 §2 e §3).
         O cliente não encerra o upload até receber a confirmação durável. O original é apagado em
-        até 24 h mesmo que a anonimização falhe; nesse caso a foto termina em failed com
+        até 24 h mesmo que a anonimização falhe ou esteja parada (ADR E-04); nesse caso a foto termina em failed com
         raw_expired (ADR §5). [PROPOSTA A2] 409, 413 e 422 são terminais para o item; 429, 503 e
         tempo esgotado permitem repetir, respeitando Retry-After. O mesmo (shift_id, seq) com outro
         photo_id responde 409.
@@ -334,8 +335,8 @@ paths:
       description: >-
         Formato {occurrence, observations, history} (ADR §1). [PROPOSTA A2] o histórico vai do mais
         novo para o mais antigo, paginado por limit e cursor; as observações vêm inteiras. Foto
-        posterior sem detecção (occurrence_photo_links, ADR D-07) aparece no histórico como
-        passagem_sem_deteccao, com o id em after.evidence_photo_id.
+        posterior sem detecção (occurrence_photo_links, ADR D-07) abre ou atualiza a pendência do tipo
+        verificacao; quando abre, aparece no histórico como passagem_sem_deteccao, com o id em after.evidence_photo_id.
       x-papeis: [municipal_admin, reviewer, field_operator, auditor]
       security:
         - usuarioBearer: []
@@ -561,10 +562,10 @@ paths:
       description: >-
         Valida vínculo, tenant, papel e a aprovação explícita da anonimização registrada no
         artefato tratado (R1 §3). Nunca devolve o original. Foto inexistente, de outro município,
-        fora do escopo do papel ou sem vínculo com a ocorrência responde 404. Foto vinculada ainda
+        fora do escopo do papel ou sem vínculo com a ocorrência responde 404 (ADR E-08). Foto vinculada ainda
         sem anonimização aprovada responde 409, com privacy_pending ou privacy_failed (ADR D-10).
-        [PROPOSTA A2] conta como vínculo: observação, occurrence_photo_links ou ser a foto da
-        detecção de uma pendência em que a ocorrência é candidata. Cada URL emitida é auditada.
+        [PROPOSTA A2] conta como vínculo: observação, occurrence_photo_links ou ser foto de
+        uma pendência em que a ocorrência é candidata. Cada URL emitida é auditada.
       x-papeis: [municipal_admin, reviewer, field_operator, auditor]
       security:
         - usuarioBearer: []
@@ -830,7 +831,7 @@ paths:
       summary: Revoga o dispositivo.
       description: >-
         ADR D-18. Vale a partir da próxima requisição do aparelho, que recebe 401 device_revoked, mesmo
-        com token ainda no prazo. [PROPOSTA A2] repetição responde 200 com o estado existente.
+        com token ainda no prazo (ADR E-05). [PROPOSTA A2] repetição responde 200 com o estado existente.
       x-papeis: [municipal_admin]
       security:
         - usuarioBearer: []
@@ -861,12 +862,14 @@ paths:
     get:
       tags: [revisoes]
       operationId: listReviews
-      summary: Lista pendências de associação.
+      summary: Lista pendências de associação, reabertura e verificação de reparo.
       description: >-
-        ADR D-08 e D-18. Toda pendência tem ao menos uma ocorrência candidata; sem candidata, a
-        associação cria ocorrência em candidate. A foto é vista pela rota de evidência de qualquer
-        das candidatas. Foto posterior sem detecção não gera pendência: aparece no histórico da
-        ocorrência como passagem_sem_deteccao.
+        ADR D-08, D-18 e E-12. Há no máximo uma pendência aberta por ocorrência e tipo: passagens novas
+        atualizam last_seen_at e detection_count, e as detecções seguintes vêm em
+        additional_detections. Com várias candidatas, occurrence_id é null e não há unificação
+        (ADR F-05). Toda pendência tem ao menos uma candidata; sem candidata, a associação cria
+        ocorrência em candidate (ADR F-09). As fotos são vistas pela rota de evidência de qualquer
+        das candidatas.
       x-papeis: [municipal_admin, reviewer, auditor]
       security:
         - usuarioBearer: []
@@ -876,6 +879,11 @@ paths:
           required: false
           description: '[PROPOSTA A2] padrão open.'
           schema: {type: string, enum: [open, resolved], default: open}
+        - name: kind
+          in: query
+          required: false
+          description: '[PROPOSTA A2] filtra por tipo.'
+          schema: {$ref: '#/components/schemas/ReviewKind'}
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -886,18 +894,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/ReviewPage'
               examples:
-                candidatasMultiplas:
-                  summary: SINTÉTICO. Detecção com duas ocorrências candidatas.
+                pendencias:
+                  summary: SINTÉTICO. Uma associação com duas candidatas e uma verificação de reparo.
                   value:
                     items:
                       - id: 5e0c0000-0000-4000-8000-000000000001
+                        kind: associacao
                         reason: candidatas_multiplas
                         state: open
-                        created_at: '2026-12-20T14:03:00Z'
+                        created_at: '2026-12-17T14:03:00Z'
+                        last_seen_at: '2026-12-17T14:00:00Z'
+                        photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e90
+                        captured_at: '2026-12-17T14:00:00Z'
+                        privacy_state: approved
+                        occurrence_id: null
+                        detection_count: 1
                         detection:
                           detection_id: de7c0000-0000-4000-8000-000000000009
                           photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e90
-                          captured_at: '2026-12-20T14:00:00Z'
+                          captured_at: '2026-12-17T14:00:00Z'
                           class_code: buraco
                           confidence: 0.74
                           bbox: {x_min: 0.40, y_min: 0.60, x_max: 0.55, y_max: 0.75}
@@ -907,9 +922,29 @@ paths:
                           quality_flags: []
                           privacy_state: approved
                           model_version_id: 30de0000-0000-4000-8000-000000000001
+                        additional_detections: []
                         candidates:
                           - {occurrence_id: 3f1c0000-0000-4000-8000-000000000002, status: confirmed, distance_m: 1.6}
                           - {occurrence_id: 3f1c0000-0000-4000-8000-000000000008, status: reopened, distance_m: 1.6}
+                        resolution: null
+                        resolved_occurrence_id: null
+                        resolved_by: null
+                        resolved_at: null
+                      - id: 5e0c0000-0000-4000-8000-000000000002
+                        kind: verificacao
+                        reason: passagem_sem_deteccao
+                        state: open
+                        created_at: '2026-12-18T10:05:00Z'
+                        last_seen_at: '2026-12-19T10:00:00Z'
+                        photo_id: ef57df70-5a2c-467f-a5a0-34aba0488e7c
+                        captured_at: '2026-12-18T10:00:00Z'
+                        privacy_state: approved
+                        occurrence_id: 3f1c0000-0000-4000-8000-000000000005
+                        detection_count: 0
+                        detection: null
+                        additional_detections: []
+                        candidates:
+                          - {occurrence_id: 3f1c0000-0000-4000-8000-000000000005, status: repair_reported, distance_m: 0}
                         resolution: null
                         resolved_occurrence_id: null
                         resolved_by: null
@@ -929,10 +964,14 @@ paths:
       description: >-
         ADR D-08 e D-18. Repetição com o mesmo client_request_id e o mesmo corpo devolve o resultado
         existente. Pendência já decidida por outra requisição responde 409 review_already_resolved.
+        A decisão vale para todas as detecções da pendência; se chegou outra depois da leitura,
+        expected_detection_count não confere e a resposta é 409 version_conflict [PROPOSTA A2].
         [PROPOSTA A2] vincular exige uma das candidatas (senão 422) e grava o vínculo observacao, ou
         historica quando a foto é anterior ao reparo; não muda o estado da ocorrência. Em ocorrência
         verified_closed com foto posterior, vincular responde 422 invalid_transition: o caminho é a
         ação reabrir, que também resolve a pendência. criar_ocorrencia cria em candidate.
+        Pendência do tipo verificacao só aceita descartar aqui (senão 422 invalid_transition);
+        verificar e pedir_retorno, na ocorrência, também a resolvem.
       x-papeis: [municipal_admin, reviewer]
       security:
         - usuarioBearer: []
@@ -949,6 +988,7 @@ paths:
                 summary: SINTÉTICO. É o mesmo buraco da primeira candidata.
                 value:
                   client_request_id: 77f3b0de-1d0a-4b7e-9d8c-2f0c6a1e5b01
+                  expected_detection_count: 1
                   resolution: vincular
                   reason: Mesmo buraco, visto na foto tratada.
                   occurrence_id: 3f1c0000-0000-4000-8000-000000000002
@@ -956,12 +996,14 @@ paths:
                 summary: SINTÉTICO. É outro buraco.
                 value:
                   client_request_id: 77f3b0de-1d0a-4b7e-9d8c-2f0c6a1e5b02
+                  expected_detection_count: 1
                   resolution: criar_ocorrencia
                   reason: Segundo buraco, ao lado do primeiro.
               descartar:
                 summary: SINTÉTICO. Não é um defeito.
                 value:
                   client_request_id: 77f3b0de-1d0a-4b7e-9d8c-2f0c6a1e5b03
+                  expected_detection_count: 1
                   resolution: descartar
                   reason: Sombra de árvore.
       responses:
@@ -1304,8 +1346,10 @@ components:
 
     PhotoErrorCode:
       type: string
-      description: raw_expired vem do ADR §5; os demais são [PROPOSTA A2].
-      enum: [redaction_failed, decode_failed, detection_failed, attempts_exhausted, raw_expired]
+      description: >-
+        Lista fechada na v1 (ADR F-07). failed é terminal e sempre traz código. [PROPOSTA A2]
+        privacy_failed usa sanitize_error.
+      enum: [raw_expired, sanitize_error, detect_error]
 
     QualityFlag:
       type: string
@@ -1472,10 +1516,12 @@ components:
     DiscardCounts:
       type: object
       description: >-
-        Fotos não capturadas, por motivo. Lista fechada (ADR D-11). Distância ainda não percorrida
-        não é descarte e não é contada. [PROPOSTA A2] as sete chaves são obrigatórias, para que zero
-        seja uma afirmação do aparelho e não uma ausência.
+        Avaliações do gate recusadas, por motivo, no máximo uma por segundo; não são eventos de GPS
+        (ADR E-09). Lista fechada (ADR D-11 e E-09). Distância ainda não percorrida não é descarte e
+        não é contada. [PROPOSTA A2] as oito chaves são obrigatórias, para que zero seja uma
+        afirmação do aparelho e não uma ausência.
       required:
+        - sem_fix
         - fix_invalido
         - fix_velho
         - precisao_baixa
@@ -1485,8 +1531,15 @@ components:
         - camera_indisponivel
       additionalProperties: false
       properties:
+        sem_fix:
+          type: integer
+          minimum: 0
+          description: Nenhum fix válido desde o início do turno (ADR F-12).
         fix_invalido: {type: integer, minimum: 0}
-        fix_velho: {type: integer, minimum: 0}
+        fix_velho:
+          type: integer
+          minimum: 0
+          description: Há fix, com mais de 2 s (ADR F-12).
         precisao_baixa: {type: integer, minimum: 0}
         velocidade_baixa: {type: integer, minimum: 0}
         qualidade_imagem: {type: integer, minimum: 0}
@@ -1503,6 +1556,7 @@ components:
       example:
         ended_at: '2026-12-07T17:30:00Z'
         discard_counts:
+          sem_fix: 12
           fix_invalido: 0
           fix_velho: 2
           precisao_baixa: 6
@@ -1581,9 +1635,11 @@ components:
         fix_age_ms:
           type: [integer, 'null']
           minimum: 0
+          maximum: 2000
           description: >-
-            Opcional (ADR D-12). Idade do fix calculada no aparelho com relógio monotônico. Usada
-            para avançar a posição da câmera (ADR D-20).
+            Opcional (ADR D-12). Idade do fix na exposição da imagem, com relógio monotônico. Acima de
+            2 s o app descarta a foto como fix_velho (ADR E-10). Usada para avançar a posição da
+            câmera (ADR D-20); sem ela não há associação automática (ADR E-16).
         camera_profile: {type: string, maxLength: 64}
         image:
           type: object
@@ -1665,7 +1721,8 @@ components:
         Pesos do R1 §4: 35 gravidade, 20 classe/via, 15 proximidade, 20 idade, 10 reincidência. Soma
         arredondada de meio para cima, em decimal (ADR D-04). Gravidade é 0, 0,5 ou 1, informada em
         confirmar. Reincidência é min(n,3)/3, com n turnos distintos. Idade desde first_seen_at ou da
-        última reabertura, congelada no reporte de reparo (ADR D-05).
+        última reabertura, congelada no reporte de reparo (ADR D-05);
+        pedir_retorno volta a contá-la da mesma origem (ADR F-10).
       required: [gravidade, classe_via, proximidade_equipamento, idade, reincidencia, reference_at]
       additionalProperties: false
       properties:
@@ -1927,7 +1984,7 @@ components:
       unevaluatedProperties: false
 
     EventoRejeitar:
-      description: De candidate para rejected (ADR D-06).
+      description: De candidate, confirmed ou reopened para rejected (ADR D-06 e E-17).
       allOf:
         - $ref: '#/components/schemas/HumanEventBase'
         - type: object
@@ -2089,9 +2146,14 @@ components:
                   items: {type: string, format: uuid}
       unevaluatedProperties: false
 
+    ReviewKind:
+      type: string
+      description: Tipo da pendência (ADR E-12). Reparo contestado é verificacao (ADR F-11).
+      enum: [associacao, reabertura, verificacao]
+
     ReviewReason:
       type: string
-      description: '[PROPOSTA A2] motivos levantados pelo A4 (assoc-v0).'
+      description: '[PROPOSTA A2] motivos levantados pelo A4 (assoc-v0), mais o de verificação sem detecção.'
       enum:
         - qualidade_insuficiente
         - proxima_de_rejeitada
@@ -2102,16 +2164,28 @@ components:
         - possivel_deslocamento
         - reparo_contestado
         - possivel_reabertura
+        - passagem_sem_deteccao
 
     ReviewItem:
       type: object
-      description: Pendência de associação (review_items e review_candidates, ADR D-08).
+      description: >-
+        Pendência (review_items, review_candidates e review_item_detections; ADR D-08, E-12 e F-05).
+        photo_id é sempre preenchido; detection só pode ser null em verificacao. Foto e detecção são
+        as da primeira passagem.
       required:
         - id
+        - kind
         - reason
         - state
         - created_at
+        - last_seen_at
+        - photo_id
+        - captured_at
+        - privacy_state
+        - occurrence_id
+        - detection_count
         - detection
+        - additional_detections
         - candidates
         - resolution
         - resolved_occurrence_id
@@ -2120,13 +2194,35 @@ components:
       additionalProperties: false
       properties:
         id: {type: string, format: uuid}
+        kind: {$ref: '#/components/schemas/ReviewKind'}
         reason: {$ref: '#/components/schemas/ReviewReason'}
         state: {type: string, enum: [open, resolved]}
         created_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        photo_id: {type: string, format: uuid}
+        captured_at: {type: string, format: date-time}
+        privacy_state: {$ref: '#/components/schemas/PrivacyState'}
+        occurrence_id:
+          type: [string, 'null']
+          format: uuid
+          description: Preenchido quando há uma só candidata (ADR F-05).
+        detection_count:
+          type: integer
+          minimum: 0
+          description: Total de detecções, contando a primeira. Zero só em verificacao.
         detection:
-          allOf:
-            - $ref: '#/components/schemas/DetectionSummary'
-          unevaluatedProperties: false
+          oneOf:
+            - allOf:
+                - $ref: '#/components/schemas/DetectionSummary'
+              unevaluatedProperties: false
+            - type: 'null'
+        additional_detections:
+          type: array
+          description: Detecções que chegaram com a pendência aberta (review_item_detections).
+          items:
+            allOf:
+              - $ref: '#/components/schemas/DetectionSummary'
+            unevaluatedProperties: false
         candidates:
           type: array
           minItems: 1
@@ -2140,11 +2236,17 @@ components:
               distance_m: {type: number, minimum: 0}
         resolution:
           type: [string, 'null']
-          description: reabrir só aparece quando a pendência foi resolvida pela ação reabrir.
-          enum: [vincular, criar_ocorrencia, descartar, reabrir, null]
+          description: As três últimas só aparecem quando a ação de mesmo nome resolveu a pendência.
+          enum: [vincular, criar_ocorrencia, descartar, reabrir, verificar, pedir_retorno, null]
         resolved_occurrence_id: {type: [string, 'null'], format: uuid}
         resolved_by: {type: [string, 'null'], format: uuid}
         resolved_at: {type: [string, 'null'], format: date-time}
+      if:
+        properties: {kind: {enum: [associacao, reabertura]}}
+      then:
+        properties:
+          detection: {type: object}
+          detection_count: {minimum: 1}
 
     ReviewPage:
       type: object
@@ -2160,10 +2262,11 @@ components:
     ReviewResolveRequest:
       type: object
       description: '[PROPOSTA A2] occurrence_id é obrigatório em vincular e proibido nas demais.'
-      required: [client_request_id, resolution, reason]
+      required: [client_request_id, expected_detection_count, resolution, reason]
       additionalProperties: false
       properties:
         client_request_id: {type: string, format: uuid}
+        expected_detection_count: {type: integer, minimum: 0}
         resolution: {type: string, enum: [vincular, criar_ocorrencia, descartar]}
         reason: {type: string, minLength: 1, maxLength: 500}
         occurrence_id: {type: string, format: uuid}
