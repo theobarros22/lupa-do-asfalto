@@ -27,7 +27,7 @@
 
 - `api/`: cinco migrations, preparo do servidor, criação de município por comando, rotas de saúde, sessão, secretarias e gestão de aparelhos, com auditoria.
 - `docs/protocols/openapi.yaml`: contrato v1. 13 rotas congeladas e 9 provisórias.
-- `docs/protocols/fixtures/`: 47 casos de metadados de captura, conferidos contra o contrato e a API. O Android usa os mesmos no T02.
+- `docs/protocols/fixtures/`: 46 casos de metadados de captura, conferidos contra o contrato e a API. O Android usa os mesmos no T02.
 - `pipeline/evaluation/`: contagem de acertos do detector, validada em 18 casos e na fixture ouro (precisão 4/5, recall 2/3).
 - `AGENTS.md`, CI, compose e instruções no README.
 
