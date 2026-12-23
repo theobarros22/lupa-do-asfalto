@@ -1,5 +1,7 @@
 """API de ponta a ponta, com banco real e dois municípios."""
 
+import base64
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -7,13 +9,14 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
-from lupa.db import set_tenant
+from lupa.db import get_engine, set_tenant, transaction
 from lupa.main import app
 from lupa.schemas import utcnow
 from lupa.settings import get_settings
@@ -27,6 +30,9 @@ ADMIN_ROUTES = [
     ("POST", f"/v1/devices/{uuid4()}/revoke", {"reason": "teste"}),
 ]
 USER_ROUTES = [("GET", "/v1/me", None), ("GET", "/v1/departments", None), *ADMIN_ROUTES]
+
+
+NAIVE_CURSOR = base64.urlsafe_b64encode(json.dumps(["2026-12-07T14:00:00", str(uuid4())]).encode()).decode()
 
 
 def expect(response, status, code):
@@ -293,7 +299,15 @@ def test_pagination_visits_each_device_once(client, user_token, enroll):
 
 @pytest.mark.parametrize(
     "params",
-    [{"limit": 0}, {"limit": 201}, {"limit": "x"}, {"cursor": "%%%"}, {"cursor": "e30="}, {"cursor": "x" * 513}],
+    [
+        {"limit": 0},
+        {"limit": 201},
+        {"limit": "x"},
+        {"cursor": "%%%"},
+        {"cursor": "e30="},
+        {"cursor": NAIVE_CURSOR},
+        {"cursor": "x" * 513},
+    ],
 )
 def test_bad_page_parameters(client, user_token, params):
     expect(client.get("/v1/devices", params=params, headers=user_token()), 422, "invalid_request")
@@ -333,6 +347,11 @@ def test_commit_happens_before_the_answer(client, user_token, monkeypatch):
     expect(client.post("/v1/devices/enrollment-codes", json={}, headers=user_token()), 503, "unavailable")
 
 
+def public_pem(curve) -> str:
+    key = ec.generate_private_key(curve).public_key()
+    return key.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+
+
 def test_secrets_are_not_cached(client, enroll, user_token):
     code = client.post("/v1/devices/enrollment-codes", json={}, headers=user_token()).json()["enrollment_code"]
     enrolled = client.post("/v1/device/enroll", json={"enrollment_code": code})
@@ -348,11 +367,22 @@ def test_secrets_are_not_cached(client, enroll, user_token):
         {"LUPA_USER_JWT_PUBLIC_KEY": "nao-e-pem"},
         {"LUPA_USER_JWT_ISSUER": None},
         {"LUPA_DATABASE_URL": None},
+        {"LUPA_DATABASE_URL": ""},
+        {"LUPA_DATABASE_URL": "curto-demais"},
+        {"LUPA_DATABASE_URL": "sqlite:///curto-demais"},
+        {"LUPA_DATABASE_URL": "postgresql+psycopg://u:curto-demais@host:porta/x"},
+        {"LUPA_USER_JWT_ISSUER": " "},
+        {"LUPA_USER_JWT_AUDIENCE": ""},
+        {"LUPA_DEVICE_TOKEN_SECRET": " " * 40},
+        {"LUPA_STORAGE_SECRET_KEY": " " * 40},
+        {"LUPA_STORAGE_ENDPOINT": "curto-demais"},
+        {"LUPA_DEVICE_TOKEN_TTL_S": "3601"},
+        {"LUPA_USER_JWT_PUBLIC_KEY": public_pem(ec.SECP384R1())},
     ],
 )
 def test_bad_configuration_stops_the_start(client, monkeypatch, change):
     for name, value in change.items():
-        monkeypatch.setenv(name, value) if value else monkeypatch.delenv(name)
+        monkeypatch.delenv(name) if value is None else monkeypatch.setenv(name, value)
     get_settings.cache_clear()
     try:
         with pytest.raises(ValidationError) as error, TestClient(app):
@@ -413,3 +443,86 @@ def test_device_token_is_bound_to_tenant_and_device(client, enroll):
     )
     assert claims["tid"] == str(B)
     assert claims["exp"] - claims["iat"] == settings.device_token_ttl_s <= 3600
+
+
+def test_expired_device_token(client, enroll):
+    settings = get_settings()
+    secret = settings.device_token_secret.get_secret_value()
+    token = device_headers(client, enroll())["Authorization"].split()[1]
+    claims = jwt.decode(token, secret, algorithms=["HS256"], audience="lupa-device")
+    for seconds, status, code in ((5, 403, "wrong_principal"), (60, 401, "token_expired")):  # 5 s: tolerância
+        old = jwt.encode({**claims, "exp": utcnow() - timedelta(seconds=seconds)}, secret, algorithm="HS256")
+        expect(client.get("/v1/me", headers={"Authorization": f"Bearer {old}"}), status, code)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("municipalities", "active = false", "active = true", "id = :t"),
+        ("memberships", "active = false", "active = true", "user_id = :u"),
+        ("memberships", "role = 'auditor'", "role = 'municipal_admin'", "user_id = :u"),
+    ],
+    ids=["municipio-inativo", "emissor-desligado", "emissor-rebaixado"],
+)
+def test_code_depends_on_who_issued_it(client, db, user_token, change):
+    table, off, on, where = change
+    code = client.post("/v1/devices/enrollment-codes", json={}, headers=user_token(B)).json()["enrollment_code"]
+
+    def update(value):
+        with db.provision.begin() as conn:
+            set_tenant(conn, B)
+            who = {"t": B} if ":t" in where else {"u": user_id(B, "municipal_admin")}
+            assert conn.execute(text(f"UPDATE app.{table} SET {value} WHERE {where}"), who).rowcount == 1
+
+    update(off)
+    try:
+        expect(client.post("/v1/device/enroll", json={"enrollment_code": code}), 401, "credential_invalid")
+    finally:
+        update(on)
+    assert client.post("/v1/device/enroll", json={"enrollment_code": code}).status_code == 201
+
+
+def test_exceptions_do_not_reach_the_log(client, user_token, monkeypatch, caplog):
+    secret = "segredo-na-excecao"
+
+    def fail(*_, **__):
+        raise RuntimeError(secret)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("lupa.devices.new_secret", fail)
+        expect(client.post("/v1/devices/enrollment-codes", json={}, headers=user_token()), 500, "unavailable")
+        patch.setattr("lupa.devices.new_secret", lambda: secret)
+        patch.setattr("lupa.devices.CODE_TTL", timedelta(hours=1))  # o banco recusa: CHECK de validade
+        expect(client.post("/v1/devices/enrollment-codes", json={}, headers=user_token()), 500, "unavailable")
+    own = [r for r in caplog.records if r.name == "lupa"]
+    assert len(own) == 2 and "RuntimeError" in own[0].getMessage() and "23514" in own[1].getMessage()
+    assert secret not in caplog.text and not any(r.exc_info for r in own)
+
+
+def test_database_errors_hide_the_parameters(client):
+    with pytest.raises(DBAPIError) as error, transaction() as conn:
+        conn.execute(text("SELECT 1 / (:v)::int"), {"v": "nao-e-numero-secreto"})
+    assert "hidden" in str(error.value) and get_engine().hide_parameters
+
+
+def test_connection_has_time_limits(client):
+    with transaction() as conn:
+        assert (scalar(conn, "SHOW statement_timeout"), scalar(conn, "SHOW lock_timeout")) == ("15s", "5s")
+
+
+def test_readyz_refuses_a_role_that_ignores_isolation(client, db, monkeypatch):
+    monkeypatch.setattr("lupa.db.get_engine", lambda: db.admin)
+    expect(client.get("/readyz"), 503, "unavailable")
+
+
+def test_body_limit_on_every_route(client):
+    """Sem credencial: o corpo é cortado no limite, com ou sem Content-Length."""
+    for method, path in OPERATIONS:
+        if (method, path) == ("POST", "/v1/photos") or method == "GET":
+            continue
+        for body in (b" " * 65537, iter([b" " * 40000, b" " * 40000])):
+            response = client.request(
+                method, path.replace("{id}", str(uuid4())), content=body, headers={"Content-Type": "application/json"}
+            )
+            if response.status_code != 404:  # rota de tarefa futura: ninguém lê o corpo
+                expect(response, 422, "invalid_request")

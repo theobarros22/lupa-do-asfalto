@@ -444,7 +444,7 @@ def test_image_part_without_filename_is_accepted(client, phone):
 # --- limites do corpo ---
 
 
-def raw_request(headers: dict, chunks) -> tuple[int, int]:
+def raw_request(headers: dict, chunks, path="/v1/photos") -> tuple[int, int]:
     """Fala ASGI direto. Devolve (status, bytes que a API leu): o cliente de testes esconderia o segundo."""
     read, status = 0, []
 
@@ -458,7 +458,7 @@ def raw_request(headers: dict, chunks) -> tuple[int, int]:
         if message["type"] == "http.response.start":
             status.append(message["status"])
 
-    scope = {"type": "http", "method": "POST", "path": "/v1/photos", "query_string": b"", "http_version": "1.1"}
+    scope = {"type": "http", "method": "POST", "path": path, "query_string": b"", "http_version": "1.1"}
     scope["headers"] = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
     asyncio.run(app(scope, receive, send))
     return status[0], read
@@ -487,7 +487,7 @@ def test_body_without_length_stops_at_the_limit(phone, first, limit):
 
 def test_body_limit_counts_everything(phone, monkeypatch):
     """O teto do corpo vale mesmo se o limite por parte deixasse passar."""
-    monkeypatch.setattr(ingest, "PART_LIMITS", {"image": 10**12, "metadata": 10**12})
+    monkeypatch.setattr(ingest, "PART_LIMITS", dict.fromkeys(ingest.PART_LIMITS, 10**12))
     headers = {**phone().headers, "Content-Type": "multipart/form-data; boundary=b"}
     status, read = raw_request(headers, endless(part(b"image", b"")[:-2]))
     assert status == 413 and read <= ingest.MAX_BODY + 65536
@@ -501,6 +501,12 @@ def test_declared_length_above_the_limit_reads_nothing(phone):
 def test_unauthorized_body_is_never_read():
     headers = {"Content-Type": "multipart/form-data; boundary=b", "Authorization": "Bearer x"}
     assert raw_request(headers, endless(b"")) == (401, 0)
+
+
+def test_other_routes_stop_reading_at_the_limit():
+    headers = {"Content-Type": "application/json"}
+    status, read = raw_request(headers, endless(b""), "/v1/device/token")
+    assert status == 422 and read <= 3 * 65536
 
 
 def test_five_mebibytes(phone):

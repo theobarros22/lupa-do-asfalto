@@ -456,6 +456,38 @@ def test_janitor_expires_overdue_photos_of_both_tenants(db, seeded):
         assert conn.execute(text(APPROVE), {"p": overdue}).rowcount == 0
 
 
+def test_failed_photo_stays_failed_for_everyone(db, seeded):
+    states = {
+        "vencida": "privacy_state = 'failed', error_code = 'raw_expired'",
+        "aprovada": """privacy_state = 'approved', error_code = 'detect_error', redacted_key = 'x',
+                       redacted_sha256 = sha256('x'), privacy_policy_version = 'v1'""",
+    }
+    back = {
+        "vencida": "processing_state = 'received', privacy_state = 'pending', error_code = NULL",
+        "aprovada": "processing_state = 'processed', error_code = NULL",
+    }
+    for name, state in states.items():
+        for role in ("lupa_janitor", "postgres"):
+            with db.admin.connect() as conn:
+                conn.execute(
+                    text(f"""UPDATE app.photos SET processing_state = 'failed', {state},
+                               created_at = now() - interval '24 hours', raw_expires_at = now() - interval '1 hour'
+                             WHERE id = :p"""),
+                    {"p": SAME_PHOTO},
+                )
+                conn.execute(text(f"SET LOCAL ROLE {role}"))
+                deleted = "UPDATE app.photos SET raw_deleted_at = NULL WHERE id = :p"
+                assert conn.execute(text(deleted), {"p": SAME_PHOTO}).rowcount == 2, name
+                with denied("LA004"):
+                    conn.execute(text(f"UPDATE app.photos SET {back[name]} WHERE id = :p"), {"p": SAME_PHOTO})
+
+
+def test_provisioning_is_audited(db):
+    with db.admin.connect() as conn:
+        sql = "SELECT count(*) FROM app.audit_events WHERE action = 'municipality.create' AND tenant_id = :t"
+        assert [scalar(conn, sql, t=t) for t in (A, B)] == [1, 1]
+
+
 BAD = {
     "nan accuracy": {"acc": float("nan")},
     "infinite accuracy": {"acc": float("inf")},

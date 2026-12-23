@@ -21,6 +21,7 @@ from .settings import get_settings
 from .storage import StorageError, get_storage
 
 log = logging.getLogger("lupa")
+MAX_JSON = 64 * 1024
 
 
 # O contrato publicado é docs/protocols/openapi.yaml, não o gerado pelo framework.
@@ -66,7 +67,40 @@ class RequestId:
             await failure(500, "unavailable", "Erro interno.")(scope, receive, tagged)
 
 
-app.add_middleware(RequestId)
+class BodyLimit:
+    """Teto do corpo em toda rota, com ou sem credencial. Content-Length pode faltar ou mentir."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+        # Só o envio de fotos tem 413 no contrato; nas outras rotas, corpo grande é 422.
+        limit, status = (ingest.MAX_BODY, 413) if scope["path"] == "/v1/photos" else (MAX_JSON, 422)
+        declared = dict(scope["headers"]).get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > limit:
+            return await body_too_large(status)(scope, receive, send)
+        received = 0
+
+        async def counted():
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > limit:
+                raise HTTPException(status)
+            return message
+
+        await self.inner(scope, counted, send)
+
+
+def body_too_large(status: int) -> JSONResponse:
+    code = "payload_too_large" if status == 413 else "invalid_request"
+    return failure(status, code, "Arquivo acima do limite." if status == 413 else "Requisição acima do limite.")
+
+
+app.add_middleware(BodyLimit)
+app.add_middleware(RequestId)  # por fora: a recusa por tamanho também leva request_id
 
 
 def failure(status: int, code: str, message: str, headers: dict | None = None) -> JSONResponse:
@@ -93,6 +127,8 @@ async def validation_error(_: Request, exc: RequestValidationError):
 async def http_error(_: Request, exc: HTTPException):
     if exc.status_code in (404, 405):
         return failure(exc.status_code, "not_found", "Não encontrado.")
+    if exc.status_code == 413:
+        return body_too_large(413)
     # O framework usa 400 para corpo ilegível; no contrato isso é 422.
     return failure(422, "invalid_request", "Requisição inválida.")
 
@@ -117,8 +153,10 @@ async def storage_error(_: Request, exc: StorageError):
     return unavailable()
 
 
-@app.get("/healthz", dependencies=[Depends(refuse_tenant_param)])
-def healthz() -> Health:
+@app.get("/healthz")
+async def healthz(request: Request) -> Health:
+    """Sem thread nem banco: responde mesmo com o resto ocupado."""
+    refuse_tenant_param(request)
     return Health()
 
 
@@ -126,6 +164,9 @@ def healthz() -> Health:
 def readyz() -> Health:
     with transaction() as conn:
         conn.execute(text("SELECT 1 FROM app.municipalities LIMIT 0"))
+        if conn.scalar(text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")):
+            log.error("papel de banco ignora o isolamento entre municípios")
+            raise ApiError(503, "unavailable", "Serviço temporariamente indisponível.")
     get_storage().check()
     return Health()
 

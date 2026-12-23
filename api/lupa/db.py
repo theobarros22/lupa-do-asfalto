@@ -14,7 +14,7 @@ def get_engine() -> Engine:
         get_settings().database_url.get_secret_value(),
         pool_pre_ping=True,
         # O teto por comando também limita quanto um envio pode demorar para confirmar (ingest.UPLOAD_LIMIT).
-        connect_args={"connect_timeout": 5, "options": "-c statement_timeout=15000"},
+        connect_args={"connect_timeout": 5, "options": "-c statement_timeout=15000 -c lock_timeout=5000"},
         hide_parameters=True,
     )
 

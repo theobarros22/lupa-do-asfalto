@@ -61,7 +61,11 @@ def enroll_device(body: DeviceEnrollRequest, response: Response) -> DeviceEnroll
                 raise errors.credential_invalid() from None
             raise
         set_tenant(conn, code.tenant_id)
-        if not conn.scalar(text("SELECT active FROM app.municipalities")):
+        # Quem emitiu precisa continuar administrador: código de pessoa desligada não cadastra aparelho.
+        issuer = text("""SELECT 1 FROM app.municipalities t, app.device_enrollment_codes c
+                         JOIN app.memberships m ON m.tenant_id = c.tenant_id AND m.user_id = c.created_by
+                         WHERE c.id = :c AND t.active AND m.active AND m.role = 'municipal_admin'""")
+        if not conn.scalar(issuer, {"c": code.code_id}):
             raise errors.credential_invalid()
         conn.execute(
             text("""INSERT INTO app.devices (tenant_id, id, public_id, key_hash, camera_profile_id)

@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy import text
 
 from .conftest import A, downgrade, municipality, upgrade
@@ -16,6 +17,8 @@ CATALOG = {
         WHERE schemaname = 'app'""",
     "functions": """SELECT oid::regprocedure::text, proowner::regrole::text, prosecdef, proconfig::text, proacl::text,
         prosrc FROM pg_proc WHERE pronamespace = 'app'::regnamespace""",
+    "triggers": """SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal
+        AND tgrelid::regclass::text LIKE 'app.%'""",
     "schema": "SELECT nspacl::text FROM pg_namespace WHERE nspname = 'app'",
     "defaults": "SELECT defaclrole::regrole::text, defaclobjtype, defaclacl::text FROM pg_default_acl",
     "members": """SELECT roleid::regrole::text, member::regrole::text, admin_option, inherit_option, set_option
@@ -46,7 +49,7 @@ def test_each_step_goes_down_and_up(server):
     db = server()
     upgrade(db)
     full = snapshot(db)
-    for revision in ("0005", "0004", "0003", "0002", "0001"):
+    for revision in ("0006", "0005", "0004", "0003", "0002", "0001"):
         downgrade(db, revision)
         upgrade(db)
         assert snapshot(db) == full, revision
@@ -82,3 +85,14 @@ def test_bootstrap_is_idempotent(server):
     with db.api.connect() as conn:
         assert conn.scalar(text("SELECT 1")) == 1
     assert municipality(A).id == A
+
+
+def test_bootstrap_refuses_an_unexpected_membership(server):
+    from lupa.bootstrap import bootstrap
+
+    db = server()
+    with db.admin.connect() as conn:  # papéis são do servidor: tudo é desfeito ao final
+        conn.exec_driver_sql("GRANT lupa_queue TO lupa_login_api")
+        with pytest.raises(RuntimeError, match="lupa_queue"):
+            bootstrap(conn, {"lupa_migrator": db.migrator.url.password})
+        conn.rollback()

@@ -2,7 +2,6 @@
 
 import hashlib
 import io
-from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -40,28 +39,12 @@ UPLOAD_LIMIT = timedelta(minutes=5)
 WORKERS = anyio.CapacityLimiter(4)
 
 
-async def limited(request: Request) -> AsyncIterator[bytes]:
-    """Conta os bytes recebidos: Content-Length pode faltar ou mentir."""
-    received = 0
-    try:
-        async for chunk in request.stream():
-            received += len(chunk)
-            if received > MAX_BODY:
-                raise errors.too_large()
-            yield chunk
-    except ClientDisconnect:
-        raise errors.invalid_request("Envio interrompido.") from None
-
-
 async def read_parts(request: Request) -> tuple[bytes, bytes]:
     """Exatamente as partes metadata e image, em memória e com limite por parte."""
     kind, options = parse_options_header(request.headers.get("content-type"))
     boundary = options.get(b"boundary")
     if kind != b"multipart/form-data" or not boundary:
         raise errors.invalid_request("Envie multipart/form-data.")
-    declared = request.headers.get("content-length", "")
-    if declared.isdecimal() and int(declared) > MAX_BODY:
-        raise errors.too_large()
 
     parts: dict[str, bytearray] = {}
     header, value, name, complete = bytearray(), bytearray(), None, False
@@ -104,10 +87,12 @@ async def read_parts(request: Request) -> tuple[bytes, bytes]:
     }
     try:
         parser = MultipartParser(boundary, callbacks)
-        async for chunk in limited(request):
+        async for chunk in request.stream():  # o teto do corpo é do middleware BodyLimit
             parser.write(chunk)
     except FormParserError:
         raise errors.invalid_request("Multipart ilegível.") from None
+    except ClientDisconnect:
+        raise errors.invalid_request("Envio interrompido.") from None
     if not complete or len(parts) != len(PART_LIMITS):
         raise errors.invalid_request("Envie as partes metadata e image, completas.")
     return bytes(parts["metadata"]), bytes(parts["image"])
